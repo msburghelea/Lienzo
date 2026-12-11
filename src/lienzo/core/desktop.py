@@ -20,6 +20,7 @@ import ctypes
 import sys
 from ctypes import wintypes
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 WM_WINDOWPOSCHANGING = 0x0046
@@ -45,6 +46,8 @@ KEYEVENTF_KEYUP = 0x0002
 VK_MENU, VK_LWIN = 0x12, 0x5B
 TASKBAR_CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")
 # Windows that are part of the shell, not programs the user opened.
+# Lienzo's own windows in the bar show its icon (not the Python one)
+LIENZO_ICON = str(Path(__file__).resolve().parent.parent / "data" / "icon.ico")
 NOT_PROGRAMS = {"Progman", "WorkerW", *TASKBAR_CLASSES, "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow"}
 EVENT_SYSTEM_FOREGROUND = 0x0003
 EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND = 0x0016, 0x0017
@@ -463,7 +466,10 @@ class Win32Desktop:
         windows = []
         for hwnd in handles:
             pid = self._pid(hwnd)
-            if pid == self._own_pid or not self._is_program_window(hwnd):
+            own = pid == self._own_pid
+            if own and not self._is_lienzo_window(hwnd):
+                continue  # Lienzo's widgets, bar and tray are not programs; its control panel is
+            if not self._is_program_window(hwnd):
                 continue
             title = ctypes.create_unicode_buffer(512)
             self._user32.GetWindowTextW(hwnd, title, 512)
@@ -473,8 +479,15 @@ class Win32Desktop:
                 and bool(self._user32.IsZoomed(hwnd))
                 and self._user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) == primary
             )
-            windows.append(WindowInfo(hwnd, title.value, self._exe_of(pid), minimized, maximized))
+            exe = LIENZO_ICON if own else self._exe_of(pid)
+            windows.append(WindowInfo(hwnd, title.value, exe, minimized, maximized))
         return windows
+
+    def _is_lienzo_window(self, hwnd: int) -> bool:
+        """One of Lienzo's own normal windows (the control panel), not a widget or a popup."""
+        name = ctypes.create_unicode_buffer(256)
+        self._user32.GetClassNameW(hwnd, name, 256)
+        return name.value.startswith("Qt") and "Tool" not in name.value and "Popup" not in name.value
 
     def foreground_window(self) -> int:
         return self._user32.GetForegroundWindow() or 0

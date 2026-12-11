@@ -34,7 +34,7 @@ from ..core.listing import Entry, drop_into, filter_entries, human_size, list_fo
 from ..core.peek import LEFT, MIDDLE_BUTTON, matches
 from ..core.shortcuts import SHORTCUT_SUFFIXES, display_name
 from ..core.style import Theme
-from .icons import shortcut_icon
+from .icons import shortcut_icon, styled_icon
 from .menu import round_corners
 from .painting import css
 
@@ -245,11 +245,14 @@ class FolderView(QWidget):
 
     def set_theme(self, theme: Theme) -> None:
         """Colours of the list, the search box and the texts, from the theme of the portal."""
-        first = self._theme is None
+        look = (theme.text, theme.accent, theme.panel, theme.icons)
+        if look != getattr(self, "_icon_look", None):
+            self._icon_look = look
+            self._theme = theme
+            self._icon_cache = {}  # icons follow the style: draw them again
+            if self._entries:
+                self._fill()
         self._theme = theme
-        if first and self._entries:
-            self._icon_cache = {k: v for k, v in self._icon_cache.items() if Path(k).suffix.lower() not in SHORTCUT_SUFFIXES}
-            self._fill()  # shortcuts without an icon get their tile now that there are colours
         text, accent, dim = theme.text, theme.accent, theme.style.dim_alpha
         if getattr(self, "_theme_key", None) == (text, accent, dim):
             return  # re-applying a style sheet repaints every item: only when it changes
@@ -309,17 +312,19 @@ class FolderView(QWidget):
         self.footer.setText(text)
 
     def _icon_for(self, entry: Entry) -> QIcon:
-        if entry.is_dir:
-            return self._icons.icon(QFileIconProvider.Folder)
+        """The icon of an entry in the look of the style (original, plate, monochrome…). Cached by type."""
         suffix = entry.path.suffix.lower()
-        key = str(entry.path) if suffix in _OWN_ICON else suffix
-        if key not in self._icon_cache:
-            if suffix in SHORTCUT_SUFFIXES:
-                size = self.items.iconSize().width()
-                self._icon_cache[key] = shortcut_icon(str(entry.path), self._theme, size, self.devicePixelRatioF())
-            else:
-                self._icon_cache[key] = self._icons.icon(QFileInfo(str(entry.path)))
-        return self._icon_cache[key]
+        key = "::carpeta" if entry.is_dir else (str(entry.path) if suffix in _OWN_ICON else suffix)
+        if key in self._icon_cache:
+            return self._icon_cache[key]
+        size, ratio = self.items.iconSize().width(), self.devicePixelRatioF()
+        if suffix in SHORTCUT_SUFFIXES and not entry.is_dir:
+            icon = shortcut_icon(str(entry.path), self._theme, size, ratio)
+        else:
+            raw = self._icons.icon(QFileIconProvider.Folder) if entry.is_dir else self._icons.icon(QFileInfo(str(entry.path)))
+            icon = QIcon(styled_icon(raw, self._theme, size, ratio)) if self._theme is not None else raw
+        self._icon_cache[key] = icon
+        return icon
 
     # --------------------------------------------------------------- actions
     def _activate(self, item: QListWidgetItem) -> None:

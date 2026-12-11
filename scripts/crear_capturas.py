@@ -18,8 +18,17 @@ DOCS = ROOT / "docs"
 sys.path.insert(0, str(ROOT / "scripts"))
 
 W, H = 1920, 1080
-SKY = [(0.0, (22, 20, 48)), (0.45, (74, 42, 84)), (0.72, (196, 92, 74)), (0.86, (244, 160, 84)), (1.0, (250, 205, 130))]
-HORIZON = 700
+# A misty valley at dusk, in colours you could find outside: no neon, no sunset gradient.
+SKY = [(0.0, (124, 136, 142)), (0.55, (178, 180, 172)), (1.0, (214, 204, 184))]
+HORIZON = 560
+RIDGES = (  # base height, colour, roughness: far (pale) to near (dark)
+    (HORIZON - 40, (138, 146, 146), 70),
+    (HORIZON + 60, (104, 116, 110), 60),
+    (HORIZON + 170, (74, 88, 76), 52),
+    (HORIZON + 280, (48, 60, 48), 44),
+    (HORIZON + 390, (28, 35, 29), 34),
+)
+FOG = (196, 196, 188)
 
 
 def sky_color(t: float) -> tuple[int, int, int]:
@@ -30,32 +39,42 @@ def sky_color(t: float) -> tuple[int, int, int]:
     return SKY[-1][1]
 
 
+def _ridge(base: int, rough: int, phase: float) -> list[tuple[float, float]]:
+    points = []
+    for x in range(0, W + 8, 8):
+        y = base + rough * (0.55 * math.sin(x / 310 + phase) + 0.30 * math.sin(x / 117 + phase * 1.7) + 0.15 * math.sin(x / 41 + phase * 3.1))
+        points.append((x, y))
+    return points
+
+
 def wallpaper() -> Image.Image:
     random.seed(4)
     img = Image.new("RGB", (W, H))
     draw = ImageDraw.Draw(img)
     for y in range(H):
-        draw.line([(0, y), (W, y)], fill=sky_color(min(1.0, y / HORIZON)))
-    for _ in range(140):  # stars, only high in the sky
-        x, y = random.randrange(W), random.randrange(int(HORIZON * 0.5))
-        shade = random.randrange(120, 230)
-        draw.point((x, y), fill=(shade, shade, min(255, shade + 20)))
-
-    glow = Image.new("RGB", (W, H), (0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([1180, HORIZON - 250, 1680, HORIZON + 250], fill=(255, 170, 90))
-    img = ImageChops.screen(img, glow.filter(ImageFilter.GaussianBlur(120)))
-    draw = ImageDraw.Draw(img)
-    draw.ellipse([1340, HORIZON - 90, 1520, HORIZON + 90], fill=(255, 236, 190))
-
-    for layer, (base, color) in enumerate(((HORIZON - 20, (58, 34, 66)), (HORIZON + 70, (34, 22, 46)), (HORIZON + 170, (18, 13, 28)))):
-        points = [(0, H)]
-        phase = random.random() * 6
-        for x in range(0, W + 20, 20):
-            y = base + 46 * math.sin(x / (260 - layer * 50) + phase) + 22 * math.sin(x / 71 + phase * 2)
-            points.append((x, y))
-        points.append((W, H))
-        draw.polygon(points, fill=color)
-    return img
+        draw.line([(0, y), (W, y)], fill=sky_color(min(1.0, y / (HORIZON + 120))))
+    for layer, (base, color, rough) in enumerate(RIDGES):
+        ridge = _ridge(base, rough, random.random() * 6)
+        shape = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(shape).polygon([(0, H), *ridge, (W, H)], fill=255)
+        img.paste(Image.new("RGB", (W, H), color), (0, 0), shape)
+        if layer >= 2:  # pines along the nearer ridges
+            trees = ImageDraw.Draw(img)
+            for x, y in ridge[:: 2 if layer == 4 else 3]:
+                tall = random.uniform(14, 30) * (1 + 0.5 * (layer - 2))
+                x += random.uniform(-4, 4)
+                trees.polygon([(x - tall * 0.28, y + 6), (x, y - tall), (x + tall * 0.28, y + 6)], fill=color)
+        if layer < len(RIDGES) - 1:  # mist settles in the valley in front of each ridge
+            mist = Image.new("L", (W, H), 0)
+            md = ImageDraw.Draw(mist)
+            top = int(min(y for _, y in ridge)) + 40
+            for y in range(top, min(H, top + 260)):
+                md.line([(0, y), (W, y)], fill=int(120 * math.sin(math.pi * (y - top) / 260) ** 2))
+            mist = mist.filter(ImageFilter.GaussianBlur(30))
+            img = Image.composite(Image.new("RGB", (W, H), FOG), img, mist)
+            draw = ImageDraw.Draw(img)
+    grain = Image.effect_noise((W, H), 6).convert("RGB")
+    return Image.blend(img, ImageChops.overlay(img, grain), 0.25)  # a little film grain
 
 
 def main() -> None:

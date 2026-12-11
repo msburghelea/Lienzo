@@ -29,6 +29,13 @@ BORDER_LIGHT, BORDER_ACCENT, BORDER_TEXT = "luz", "acento", "texto"
 BORDER_TINTS = (BORDER_LIGHT, BORDER_ACCENT, BORDER_TEXT)
 TEXT_AUTO, TEXT_ACCENT = "auto", "acento"
 TEXT_MODES = (TEXT_AUTO, TEXT_ACCENT)
+# How app, file and folder icons are drawn so they match the style
+ICONS_ORIGINAL, ICONS_PLATE, ICONS_MONO, ICONS_ACCENT, ICONS_NEON, ICONS_PIXEL = "original", "placa", "monocromo", "acento", "neon", "pixel"
+ICON_MODES = (ICONS_ORIGINAL, ICONS_PLATE, ICONS_MONO, ICONS_ACCENT, ICONS_NEON, ICONS_PIXEL)
+ICON_MODE_NAMES = {
+    ICONS_ORIGINAL: "Originales", ICONS_PLATE: "Sobre una placa (macOS)", ICONS_MONO: "Monocromo",
+    ICONS_ACCENT: "Del color de acento", ICONS_NEON: "Neón", ICONS_PIXEL: "Pixelados (retro)",
+}  # fmt: skip
 
 SF_DISPLAY = ("SF Pro Display", "Segoe UI Variable Display", "Segoe UI", "Inter")
 SF_TEXT = ("SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Inter")
@@ -63,38 +70,40 @@ class Style:
     gradient: float = 0.0  # a wash of the accent colour from one corner (aurora)
     panel_color: str = ""  # a fixed panel colour ("#c0c0c0"); "" = from the wallpaper
     text_mode: str = TEXT_AUTO  # "acento": the text in the accent colour (terminal)
+    icon_mode: str = ICONS_ORIGINAL  # how app and file icons are drawn (ICON_MODES)
 
 
 CRISTAL = Style(id="cristal", name="Cristal oscuro")
 CLARO = Style(id="claro", name="Cristal claro", light=True, panel_alpha=0.64, border_alpha=0.55, highlight_alpha=0.30, dim_alpha=0.70)
-TIPOGRAFICO = Style(id="tipografico", name="Tipográfico (sin panel)", surface=BARE, panel_alpha=0.0, border_alpha=0.0, highlight_alpha=0.0, dim_alpha=0.80, display_bold=True)
-BENTO = Style(id="bento", name="Bento sólido", surface=SOLID, tiles=True, panel_alpha=1.0, radius=28, border_alpha=0.0, highlight_alpha=0.0, dim_alpha=0.66, display_bold=True)
+TIPOGRAFICO = Style(id="tipografico", name="Tipográfico (sin panel)", surface=BARE, panel_alpha=0.0, border_alpha=0.0, highlight_alpha=0.0, dim_alpha=0.80, display_bold=True, icon_mode=ICONS_MONO)
+BENTO = Style(id="bento", name="Bento sólido", surface=SOLID, tiles=True, panel_alpha=1.0, radius=28, border_alpha=0.0, highlight_alpha=0.0, dim_alpha=0.66, display_bold=True, icon_mode=ICONS_PLATE)
 MACOS = Style(id="macos", name="macOS", panel_alpha=0.42, radius=22, border_alpha=0.10, highlight_alpha=0.04, shadow=SOFT_SHADOW,
-              display_fonts=SF_DISPLAY, ui_fonts=SF_TEXT)  # fmt: skip
+              display_fonts=SF_DISPLAY, ui_fonts=SF_TEXT, icon_mode=ICONS_PLATE)  # fmt: skip
 MACOS_CLARO = Style(id="macos-claro", name="macOS claro", light=True, panel_alpha=0.62, radius=22, border_alpha=0.35, highlight_alpha=0.18,
-                    dim_alpha=0.66, shadow=SOFT_SHADOW, display_fonts=SF_DISPLAY, ui_fonts=SF_TEXT)  # fmt: skip
+                    dim_alpha=0.66, shadow=SOFT_SHADOW, display_fonts=SF_DISPLAY, ui_fonts=SF_TEXT, icon_mode=ICONS_PLATE)  # fmt: skip
 MICA = Style(id="mica", name="Mica (Windows 11)", panel_alpha=0.78, radius=8, border_alpha=0.08, highlight_alpha=0.0, shadow=SOFT_SHADOW,
-             gradient=0.10, display_fonts=("Segoe UI Variable Display", "Segoe UI"), ui_fonts=("Segoe UI Variable Text", "Segoe UI"))  # fmt: skip
+             display_fonts=("Segoe UI Variable Display", "Segoe UI"), ui_fonts=("Segoe UI Variable Text", "Segoe UI"))  # fmt: skip
 AERO = Style(id="aero", name="Aero (Windows 7)", panel_alpha=0.34, radius=8, border_alpha=0.70, highlight_alpha=0.0, gloss=0.42,
              display_fonts=("Segoe UI Variable Display", "Segoe UI"), ui_fonts=("Segoe UI Variable Text", "Segoe UI"))  # fmt: skip
-AURORA = Style(id="aurora", name="Aurora", panel_alpha=0.44, radius=26, border_alpha=0.22, highlight_alpha=0.10, gradient=0.55, glow=0.18)
+# "aurora" keeps its id (it is in people's settings), but it is now frosted glass: no gradient, no glow.
+AURORA = Style(id="aurora", name="Escarcha", panel_alpha=0.55, radius=24, border_alpha=0.14, highlight_alpha=0.06, shadow=SOFT_SHADOW, texture=GRAIN)
 NEON = Style(id="neon", name="Neón", surface=SOLID, panel_alpha=1.0, radius=14, border_alpha=1.0, border_width=1.5, border_tint=BORDER_ACCENT,
-             highlight_alpha=0.0, glow=0.75, panel_color="#0a0a12", display_bold=True)  # fmt: skip
+             highlight_alpha=0.0, glow=0.75, panel_color="#0a0a12", display_bold=True, icon_mode=ICONS_NEON)  # fmt: skip
 TERMINAL = Style(id="terminal", name="Terminal", surface=SOLID, panel_alpha=1.0, radius=4, border_alpha=0.65, border_tint=BORDER_ACCENT,
                  highlight_alpha=0.0, dim_alpha=0.70, glow=0.25, texture=SCANLINES, panel_color="#050806", text_mode=TEXT_ACCENT,
-                 display_fonts=MONO, ui_fonts=MONO)  # fmt: skip
+                 display_fonts=MONO, ui_fonts=MONO, icon_mode=ICONS_ACCENT)  # fmt: skip
 PAPEL = Style(id="papel", name="Papel", surface=SOLID, light=True, panel_alpha=1.0, radius=6, border_alpha=0.18, border_tint=BORDER_TEXT,
-              highlight_alpha=0.0, dim_alpha=0.66, shadow=SOFT_SHADOW, texture=PAPER, panel_color="#f3ecdc", display_fonts=SERIF, ui_fonts=SERIF)  # fmt: skip
+              highlight_alpha=0.0, dim_alpha=0.66, shadow=SOFT_SHADOW, texture=PAPER, panel_color="#f3ecdc", display_fonts=SERIF, ui_fonts=SERIF, icon_mode=ICONS_MONO)  # fmt: skip
 CUADERNO = Style(id="cuaderno", name="Cuaderno", surface=SOLID, light=True, panel_alpha=1.0, radius=10, border_alpha=0.12, border_tint=BORDER_TEXT,
-                 highlight_alpha=0.0, dim_alpha=0.66, shadow=SOFT_SHADOW, texture=GRID, panel_color="#fbfbf6", display_fonts=HAND, ui_fonts=HAND)  # fmt: skip
+                 highlight_alpha=0.0, dim_alpha=0.66, shadow=SOFT_SHADOW, texture=GRID, panel_color="#fbfbf6", display_fonts=HAND, ui_fonts=HAND, icon_mode=ICONS_MONO)  # fmt: skip
 BRUTALISTA = Style(id="brutalista", name="Brutalista", surface=SOLID, tiles=True, panel_alpha=1.0, radius=12, border_alpha=1.0, border_width=2.5,
-                   border_tint=BORDER_TEXT, highlight_alpha=0.0, dim_alpha=0.70, shadow=HARD_SHADOW, panel_color="#fff6e5", display_bold=True)  # fmt: skip
+                   border_tint=BORDER_TEXT, highlight_alpha=0.0, dim_alpha=0.70, shadow=HARD_SHADOW, panel_color="#fff6e5", display_bold=True, icon_mode=ICONS_PLATE)  # fmt: skip
 RETRO = Style(id="retro", name="Retro 95", surface=SOLID, panel_alpha=1.0, radius=0, border_alpha=0.0, highlight_alpha=0.0, dim_alpha=0.72,
-              bevel=True, panel_color="#c0c0c0", display_fonts=TAHOMA, ui_fonts=TAHOMA, display_bold=True)  # fmt: skip
+              bevel=True, panel_color="#c0c0c0", display_fonts=TAHOMA, ui_fonts=TAHOMA, display_bold=True, icon_mode=ICONS_PIXEL)  # fmt: skip
 PUNTOS = Style(id="puntos", name="Matriz de puntos", surface=SOLID, panel_alpha=1.0, radius=26, border_alpha=0.0, highlight_alpha=0.0,
-               texture=DOTS, panel_color="#111111", display_fonts=MONO, display_bold=True)  # fmt: skip
+               texture=DOTS, panel_color="#111111", display_fonts=MONO, display_bold=True, icon_mode=ICONS_MONO)  # fmt: skip
 GRAFITO = Style(id="grafito", name="Grafito", surface=SOLID, panel_alpha=1.0, radius=18, border_alpha=0.07, highlight_alpha=0.05,
-                shadow=SOFT_SHADOW, texture=GRAIN)  # fmt: skip
+                shadow=SOFT_SHADOW, texture=GRAIN, icon_mode=ICONS_MONO)  # fmt: skip
 STYLES: dict[str, Style] = {
     style.id: style
     for style in (CRISTAL, CLARO, TIPOGRAFICO, BENTO, MACOS, MACOS_CLARO, MICA, AERO, AURORA, NEON, TERMINAL, PAPEL, CUADERNO, BRUTALISTA, RETRO, PUNTOS, GRAFITO)
@@ -149,7 +158,8 @@ _LIMITS: dict[str, tuple[float, float]] = {
     "gloss": (0.0, 0.6),
     "gradient": (0.0, 0.8),
 }
-_CHOICES: dict[str, tuple[str, ...]] = {"shadow": SHADOWS, "texture": TEXTURES, "border_tint": BORDER_TINTS, "text_mode": TEXT_MODES}
+_CHOICES: dict[str, tuple[str, ...]] = {"shadow": SHADOWS, "texture": TEXTURES, "border_tint": BORDER_TINTS, "text_mode": TEXT_MODES,
+                                        "icon_mode": ICON_MODES}  # fmt: skip
 FILE_FORMAT = "lienzo-estilo"
 
 
@@ -203,6 +213,7 @@ def style_to_dict(style: Style) -> dict:
         "gradient": round(style.gradient, 2),
         "panel_color": style.panel_color,
         "text_mode": style.text_mode,
+        "icon_mode": style.icon_mode,
     }
 
 
@@ -268,6 +279,11 @@ class Theme:
     panel_alpha: float
     blurred: bool
     custom_radius: int | None = None  # the user chose the rounding in the control panel
+    icon_choice: str | None = None  # the user chose how icons look (None: as the style says)
+
+    @property
+    def icons(self) -> str:
+        return self.icon_choice if self.icon_choice in ICON_MODES else self.style.icon_mode
 
     @property
     def accent(self) -> RGB:
@@ -360,6 +376,7 @@ def resolve(
     blurred: bool = True,
     opacity: float | None = None,
     radius: int | None = None,
+    icons: str | None = None,
 ) -> Theme:
     """Adapt the wallpaper's palette to ``style`` and work out how opaque the panels must be.
 
@@ -393,13 +410,13 @@ def resolve(
         worst = palette.bright  # light text suffers over the brightest zone
 
     if style.surface == SOLID:
-        return Theme(style=style, palette=colors, panel_alpha=1.0, blurred=False, custom_radius=radius)
+        return Theme(style=style, palette=colors, panel_alpha=1.0, blurred=False, custom_radius=radius, icon_choice=icons)
     if style.surface == BARE:  # nothing behind the text... unless the wallpaper makes it unreadable
         alpha = legible_alpha(colors.text, colors.panel, worst, 0.0, target=4.5)
-        return Theme(style=style, palette=colors, panel_alpha=alpha, blurred=False, custom_radius=radius)
+        return Theme(style=style, palette=colors, panel_alpha=alpha, blurred=False, custom_radius=radius, icon_choice=icons)
     base = style.panel_alpha
     if not blurred and opacity is None:  # without blur behind, the default glass needs to be denser
         base += NO_BLUR_EXTRA_ALPHA
     alpha = legible_alpha(colors.text, colors.panel, worst, base)
-    return Theme(style=style, palette=colors, panel_alpha=alpha, blurred=blurred, custom_radius=radius)
+    return Theme(style=style, palette=colors, panel_alpha=alpha, blurred=blurred, custom_radius=radius, icon_choice=icons)
 

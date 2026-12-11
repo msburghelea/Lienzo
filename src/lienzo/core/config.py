@@ -18,6 +18,7 @@ from .peek import DEFAULT_GESTURE, valid_gesture
 from .style import (
     CUSTOM_PREFIX,
     DEFAULT_STYLE,
+    ICON_MODES,
     STYLES,
     Style,
     style_from_dict,
@@ -137,6 +138,7 @@ class Config:
     nav_style: str = DEFAULT_NAV  # how the menu looks: rueda, sao, cuadricula, paleta, lateral
     hot_corner: str = NO_CORNER  # a screen corner that opens the menu
     dim_with_apps: bool = False  # widgets fade while an app is in use (like macOS)
+    icon_mode: str = "estilo"  # "estilo": icons as each style says; otherwise one look for all (style.ICON_MODES)
     peek: bool = True  # the folder preview gesture
     peek_gesture: str = DEFAULT_GESTURE  # which one: "ctrl", "alt" or "medio"
     custom_styles: list[Style] = field(default_factory=list)  # the styles the user made
@@ -172,6 +174,7 @@ class Config:
             "nav_style": self.nav_style,
             "hot_corner": self.hot_corner,
             "dim_with_apps": self.dim_with_apps,
+            "icon_mode": self.icon_mode,
             "peek": self.peek,
             "peek_gesture": self.peek_gesture,
             "custom_styles": [style_to_dict(style) for style in self.custom_styles],
@@ -223,6 +226,7 @@ class Config:
             nav_style=data.get("nav_style") if data.get("nav_style") in NAV_STYLES else DEFAULT_NAV,
             hot_corner=data.get("hot_corner") if data.get("hot_corner") in CORNERS else NO_CORNER,
             dim_with_apps=data.get("dim_with_apps") is True,
+            icon_mode=data.get("icon_mode") if data.get("icon_mode") in (*ICON_MODES, "estilo") else "estilo",
             peek=data.get("peek") is not False,
             peek_gesture=valid_gesture(data.get("peek_gesture")),
             widgets=widgets,
@@ -237,7 +241,10 @@ def _hotkey(value: object, default: str) -> str:
 
 
 def _user_templates(raw: object) -> list[dict]:
-    from .templates import from_dict, to_dict  # here: templates needs the layouts, which need this module
+    from .templates import (  # here: templates needs the layouts, which need this module
+        from_dict,
+        to_dict,
+    )
 
     if not isinstance(raw, list):
         return []

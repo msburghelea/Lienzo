@@ -11,8 +11,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QBoxLayout,
     QButtonGroup,
@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..core import autostart
-from ..core.color import RGB, mix
+from ..core.color import RGB, luminance, mix
 from ..core.config import BACKDROP_BLUR, BACKDROP_TINT, COLORS_FROM_WALLPAPER
 from ..core.layouts import KINDS
 from ..core.navigation import CORNERS, NAV_STYLES
@@ -62,9 +62,9 @@ from ..core.style import (
     SOLID,
     TEXT_ACCENT,
     TEXT_AUTO,
+    ICON_MODE_NAMES,
     UI_FONTS,
     display_font_name,
-    resolve,
     ui_font_name,
 )
 from . import fonts
@@ -76,12 +76,13 @@ if TYPE_CHECKING:
     from ..app import Lienzo
 
 PRESET_ACCENTS: tuple[tuple[str, RGB], ...] = (
-    ("Ámbar", (242, 197, 110)),
-    ("Coral", (240, 128, 100)),
-    ("Rosa", (236, 120, 170)),
-    ("Violeta", (168, 140, 240)),
-    ("Cielo", (110, 180, 240)),
-    ("Menta", (100, 210, 170)),
+    # Colours from nature, not from a neon sign
+    ("Arena", (214, 184, 138)),
+    ("Terracota", (204, 132, 102)),
+    ("Salvia", (160, 180, 140)),
+    ("Musgo", (150, 162, 108)),
+    ("Pizarra", (140, 160, 182)),
+    ("Piedra", (186, 178, 166)),
 )
 DESCRIPTIONS = {
     "calendario": "El mes, con hoy marcado",
@@ -114,6 +115,21 @@ CARD_COLUMNS = 4
 
 
 class ControlPanel(QWidget):
+    window_state_changed = Signal()  # shown, hidden, minimised or focused: the bar lists it like any program
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.window_state_changed.emit()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.window_state_changed.emit()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() in (QEvent.ActivationChange, QEvent.WindowStateChange):
+            self.window_state_changed.emit()
+
     def __init__(self, lienzo: "Lienzo") -> None:
         super().__init__(None, Qt.Window)
         self.lienzo = lienzo
@@ -172,6 +188,7 @@ class ControlPanel(QWidget):
     # ----------------------------------------------------------------- helpers
     def _label(self, text: str, role: str = "body") -> QLabel:
         label = QLabel(text)
+        label.setProperty("role", role)  # the panel's style sheet paints it by role
         self._labels.append((label, role))
         return label
 
@@ -526,6 +543,13 @@ class ControlPanel(QWidget):
         layout.addWidget(self.opacity_note)
         self.blur_switch = self._switch(lambda checked: app.set_backdrop(BACKDROP_BLUR if checked else BACKDROP_TINT))
         layout.addWidget(self._row("Desenfocar lo que hay detrás", "Solo en los estilos de cristal", self.blur_switch))
+        self.icon_box = QComboBox()
+        self.icon_box.setObjectName("field")
+        self.icon_box.addItem("Como diga cada estilo", "estilo")
+        for key, name in ICON_MODE_NAMES.items():
+            self.icon_box.addItem(name, key)
+        self.icon_box.currentIndexChanged.connect(lambda _i: None if self._syncing else app.set_icon_mode(self.icon_box.currentData()))
+        layout.addWidget(self._row("Iconos", "Que los iconos de apps, carpetas y archivos combinen con el estilo", self.icon_box))
         self.dim_switch = self._switch(app.set_dim_with_apps)
         layout.addWidget(self._row("Atenuar los widgets mientras usas una app", "Como en macOS: se apagan un poco y vuelven al volver al escritorio", self.dim_switch))
 
@@ -618,6 +642,7 @@ class ControlPanel(QWidget):
             ("texture", "Textura", {NO_TEXTURE: "Ninguna", GRAIN: "Grano", SCANLINES: "Líneas de monitor", DOTS: "Puntos", PAPER: "Papel", GRID: "Cuadrícula"}),
             ("border_tint", "Color del borde", {BORDER_LIGHT: "Luz", BORDER_ACCENT: "Acento", BORDER_TEXT: "Como el texto"}),
             ("text_mode", "Color del texto", {TEXT_AUTO: "Automático", TEXT_ACCENT: "Del acento (terminal)"}),
+            ("icon_mode", "Iconos", dict(ICON_MODE_NAMES)),
         ):
             box = QComboBox()
             box.setObjectName("field")
@@ -975,6 +1000,7 @@ class ControlPanel(QWidget):
             self.radius_value.setText(f"{radius} px" + ("" if config.radius is not None else " (estilo)"))
             self.blur_switch.setChecked(config.backdrop == BACKDROP_BLUR)
             self.dim_switch.setChecked(config.dim_with_apps)
+            self.icon_box.setCurrentIndex(max(0, self.icon_box.findData(config.icon_mode)))
             self.autostart_switch.setChecked(autostart.is_enabled())
             self.search_switch.setChecked(config.quick_search)
             self.search_key_box.setCurrentIndex(max(0, self.search_key_box.findData(config.search_hotkey)))
@@ -1041,17 +1067,23 @@ class ControlPanel(QWidget):
 
     # ------------------------------------------------------------------ look
     def restyle(self) -> None:
-        """The panel always uses dark glass with the current accent, whatever the widgets' style."""
-        if self._look_key == self.lienzo.config.palette:
+        """The panel wears the desktop's style: its colours, light or dark, its fonts and its corners."""
+        theme = self.lienzo.theme
+        style = theme.style
+        radius = theme.custom_radius if theme.custom_radius is not None else theme.radius
+        key = (theme.panel, theme.text, theme.accent, style.ui_fonts, style.display_fonts, radius, self.lienzo.config.palette)
+        if self._look_key == key:
             return  # nothing to repaint: sliders call sync() many times per second
-        self._look_key = self.lienzo.config.palette
-        theme = resolve(CRISTAL, self.lienzo.config.palette)
-        text, accent = theme.text, theme.accent
-        base = mix(theme.panel, (255, 255, 255), 0.04)
-        side = mix(theme.panel, (0, 0, 0), 0.25)
-        raised = mix(theme.panel, (255, 255, 255), 0.08)
-        on_accent = theme.on_accent
-        track = mix(base, (255, 255, 255), 0.22)
+        self._look_key = key
+        text, accent, on_accent = theme.text, theme.accent, theme.on_accent
+        light = luminance(theme.panel) > 0.4
+        base = theme.panel  # opaque: a window you read in should not show the wallpaper through
+        side = mix(base, text, 0.045)
+        raised = mix(base, text, 0.06 if light else 0.07)
+        track = mix(base, text, 0.22)
+        corner = min(radius, 14)
+        button = min(radius, 10)
+        field = min(radius, 8)
         for switch in self._switches:
             switch.set_colors(accent, track)
         for card in (*self.style_cards.values(), self.editor_preview, *self.template_cards.values()):
@@ -1059,37 +1091,40 @@ class ControlPanel(QWidget):
         for dot in (self.wallpaper_dot, *self.preset_dots):
             dot.ring = text
             dot.update()
-        families = theme.style.ui_fonts
+        families = style.ui_fonts
+        self._paint_title_bar(base, light)
+        # One style sheet for every label (by role) instead of one per label: ~100 labels made it slow.
         sizes = {"brand": (22, 700), "title": (26, 600), "section": (11, 600), "strong": (14, 500), "body": (14, 400), "dim": (13, 400)}
-        for label, role in self._labels:
-            size, weight = sizes[role]
-            family = theme.style.display_fonts if role in ("brand", "title") else families
-            label.setFont(fonts.make(family, size, QFont.Weight(weight), spacing=1.4 if role == "section" else 0.0))
-            alpha = {"dim": 0.66, "section": 0.55}.get(role, 1.0)
+        label_rules = []
+        for role, (size, weight) in sizes.items():
+            family = style.display_fonts if role in ("brand", "title") else families
             names = ", ".join(f'"{name}"' for name in family)
-            # The size also goes in the style sheet: a style sheet on a parent can otherwise reset it.
-            label.setStyleSheet(
-                f"color: {css(accent if role == 'brand' else text, alpha)}; background: transparent;"
-                f" font-family: {names}; font-size: {size}px; font-weight: {weight};"
+            alpha = {"dim": 0.66, "section": 0.6}.get(role, 1.0)
+            spacing = " letter-spacing: 1.4px;" if role == "section" else ""
+            label_rules.append(
+                f'QLabel[role="{role}"] {{ color: {css(accent if role == "brand" else text, alpha)}; background: transparent;'
+                f" font-family: {names}; font-size: {size}px; font-weight: {weight};{spacing} }}"
             )
+        labels = "\n".join(label_rules)
         self.setFont(fonts.make(families, 13))
         self.setStyleSheet(
             f"""
+            {labels}
             QWidget#panel, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {css(base)}; }}
-            QFrame#sidebar {{ background: {css(side)}; border-right: 1px solid {css(text, 0.08)}; }}
-            QFrame#row {{ background: {css(raised)}; border-radius: 12px; }}
+            QFrame#sidebar {{ background: {css(side)}; border-right: 1px solid {css(text, 0.1)}; }}
+            QFrame#row {{ background: {css(raised)}; border-radius: {corner}px; }}
             QFrame#vline {{ background: {css(text, 0.2)}; }}
             QPushButton {{ font-size: 13px; }}
-            QPushButton#nav {{ text-align: left; padding: 9px 12px; border: none; border-radius: 9px; color: {css(text, 0.78)}; background: transparent; font-size: 14px; }}
+            QPushButton#nav {{ text-align: left; padding: 9px 12px; border: none; border-radius: {button}px; color: {css(text, 0.78)}; background: transparent; font-size: 14px; }}
             QPushButton#nav:hover {{ background: {css(text, 0.07)}; }}
             QPushButton#nav:checked {{ background: {css(text, 0.12)}; color: {css(text)}; font-weight: 600; }}
-            QPushButton#primary {{ background: {css(accent)}; color: {css(on_accent)}; border: none; border-radius: 9px; padding: 8px 16px; font-weight: 600; }}
-            QPushButton#primary:hover {{ background: {css(mix(accent, (255, 255, 255), 0.12))}; }}
-            QPushButton#secondary {{ background: {css(text, 0.09)}; color: {css(text)}; border: none; border-radius: 9px; padding: 8px 14px; }}
+            QPushButton#primary {{ background: {css(accent)}; color: {css(on_accent)}; border: none; border-radius: {button}px; padding: 8px 16px; font-weight: 600; }}
+            QPushButton#primary:hover {{ background: {css(mix(accent, text, 0.12))}; }}
+            QPushButton#secondary {{ background: {css(text, 0.09)}; color: {css(text)}; border: none; border-radius: {button}px; padding: 8px 14px; }}
             QPushButton#secondary:hover {{ background: {css(text, 0.16)}; }}
-            QLineEdit#field {{ background: {css(text, 0.08)}; color: {css(text)}; border: 1px solid {css(text, 0.14)}; border-radius: 8px; padding: 6px 10px; font-size: 13px; selection-background-color: {css(accent)}; selection-color: {css(on_accent)}; }}
+            QLineEdit#field {{ background: {css(text, 0.08)}; color: {css(text)}; border: 1px solid {css(text, 0.14)}; border-radius: {field}px; padding: 6px 10px; font-size: 13px; selection-background-color: {css(accent)}; selection-color: {css(on_accent)}; }}
             QLineEdit#field:focus {{ border-color: {css(accent)}; }}
-            QComboBox#field {{ background: {css(text, 0.08)}; color: {css(text)}; border: 1px solid {css(text, 0.14)}; border-radius: 8px; padding: 5px 10px; font-size: 13px; }}
+            QComboBox#field {{ background: {css(text, 0.08)}; color: {css(text)}; border: 1px solid {css(text, 0.14)}; border-radius: {field}px; padding: 5px 10px; font-size: 13px; }}
             QComboBox#field:focus {{ border-color: {css(accent)}; }}
             QComboBox#field::drop-down {{ border: none; width: 22px; }}
             QComboBox#field QAbstractItemView {{ background: {css(raised)}; color: {css(text)}; selection-background-color: {css(accent)}; selection-color: {css(on_accent)}; border: 1px solid {css(text, 0.14)}; outline: 0; }}
@@ -1105,6 +1140,24 @@ class ControlPanel(QWidget):
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
             """
         )
+
+    def _paint_title_bar(self, color: RGB, light: bool) -> None:
+        """Windows 11: the title bar takes the panel's colour (and dark mode when the panel is dark)."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+
+            hwnd = int(self.winId())
+            dark = ctypes.c_int(0 if light else 1)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))  # immersive dark mode
+            red, green, blue = color
+            caption = ctypes.c_uint(red | green << 8 | blue << 16)  # COLORREF is 0x00BBGGRR
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(caption), ctypes.sizeof(caption))
+            text = ctypes.c_uint(0x1A1A1A if light else 0xF0F0F0)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 36, ctypes.byref(text), ctypes.sizeof(text))
+        except (AttributeError, OSError):
+            pass  # Windows 10: the bar keeps the system colour
 
     # ------------------------------------------------------------ responsive
     def _fit_to_screen(self) -> None:

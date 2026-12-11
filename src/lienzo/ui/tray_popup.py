@@ -15,6 +15,7 @@ from ..core.tray import DOUBLE, LEFT, RIGHT, TrayIcon
 from . import fonts
 from .backdrop import Backdrop
 from .painting import css, qcolor
+from .icons import stylize
 from .panel import paint_glass
 
 ICON = 20
@@ -138,8 +139,11 @@ class TrayButton(QAbstractButton):
             painter.setBrush(qcolor(self.theme.text, 0.12))
             painter.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 8, 8)
         target = QRectF((self.width() - ICON) / 2, (self.height() - ICON) / 2, ICON, ICON)
-        if self.pixmap is not None:
-            painter.drawPixmap(target, self.pixmap, QRectF(self.pixmap.rect()))
+        pixmap = self.pixmap
+        if pixmap is not None and self.theme.icons not in ("original", "placa"):
+            pixmap = stylize(pixmap, self.theme)  # status icons keep their shape; the colour follows the style (cached)
+        if pixmap is not None:
+            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
         else:  # no picture: a dot, so the icon can still be clicked
             painter.setPen(Qt.NoPen)
             painter.setBrush(qcolor(self.theme.text, 0.6))

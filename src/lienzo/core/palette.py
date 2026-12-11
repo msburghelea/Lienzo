@@ -13,7 +13,7 @@ from typing import Iterable, Sequence
 
 from .color import RGB, contrast, from_hls, luminance, mix, parse_hex, to_hex, to_hls, with_lightness
 
-DEFAULT_ACCENT: RGB = (242, 197, 110)  # warm amber
+DEFAULT_ACCENT: RGB = (214, 184, 138)  # sand: calm, goes with any wallpaper
 DEFAULT_PANEL: RGB = (22, 18, 12)
 DEFAULT_BRIGHT: RGB = (200, 200, 200)
 
@@ -58,7 +58,10 @@ def _text_for(accent: RGB) -> RGB:
 
 
 def normalise_accent(color: RGB) -> RGB:
-    """Keep the hue, but force a lightness and saturation that work on dark glass.
+    """Keep the hue, but force a lightness and a calm saturation that work on dark glass.
+
+    The saturation is held low on purpose: colours taken from nature (sand,
+    moss, slate, clay) instead of the neon a picture's brightest pixel suggests.
 
     Blues and violets look much darker than yellows at the same lightness, so
     after the first adjustment the colour is lightened until it stands out
@@ -66,7 +69,7 @@ def normalise_accent(color: RGB) -> RGB:
     """
     h, l, s = to_hls(color)  # noqa: E741
     l = min(max(l, 0.62), 0.72)  # noqa: E741
-    s = min(max(s, 0.55), 0.88)
+    s = min(max(s, 0.28), 0.48)
     accent = from_hls(h, l, s)
     while contrast(accent, DEFAULT_PANEL) < ACCENT_CONTRAST and l < 0.84:
         l += 0.02  # noqa: E741
@@ -132,5 +135,5 @@ def extract_palette(samples: Iterable[RGB]) -> Palette:
 
     raw_accent = dominant_accent(pixels)
     accent = normalise_accent(raw_accent) if raw_accent else DEFAULT_ACCENT
-    panel = with_lightness(shadows, 0.07, max_saturation=0.32)
+    panel = with_lightness(shadows, 0.07, max_saturation=0.18)  # a hint of the picture, not a tinted cast
     return Palette(accent=accent, panel=panel, text=_text_for(accent), bright=bright)

@@ -151,3 +151,25 @@ def test_real_config_dir_for_the_store_python(tmp_path, monkeypatch):
     moved = tmp_path / "Local" / "Packages" / family / "LocalCache" / "Roaming" / "Lienzo"
     moved.mkdir(parents=True)
     assert config_module.real_config_dir() == moved
+
+
+def test_a_template_refreshes_the_panel_once_not_per_step(lienzo, monkeypatch):
+    lienzo.open_panel("plantillas")
+    calls = []
+    original = lienzo.panel.restyle
+    monkeypatch.setattr(lienzo.panel, "restyle", lambda: (calls.append(1), original()))
+    sheets = []
+    monkeypatch.setattr(lienzo.app, "setStyleSheet", lambda sheet: sheets.append(sheet))
+    lienzo.apply_template("productividad")
+    assert len(calls) <= 2 and len(sheets) <= 1  # it used to be ten repaints of the panel
+    lienzo.undo_template()
+    assert lienzo.config.style != "" and not getattr(lienzo, "_batching", False)
+
+
+def test_the_panel_wears_the_style(lienzo):
+    lienzo.open_panel("estilos")
+    lienzo.set_style("papel")
+    light = lienzo.panel.grab().toImage().pixelColor(lienzo.panel.width() - 20, lienzo.panel.height() - 20)
+    lienzo.set_style("cristal")
+    dark = lienzo.panel.grab().toImage().pixelColor(lienzo.panel.width() - 20, lienzo.panel.height() - 20)
+    assert light.lightness() > 180 and dark.lightness() < 80

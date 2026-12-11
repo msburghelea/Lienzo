@@ -187,3 +187,8 @@ def test_style_is_saved_and_survives_a_restart(tmp_path):
     path = tmp_path / "config.json"
     save_config(Config(style="claro", widgets=default_layout(AREA)), path)
     assert load_config(path).style == "claro"
+
+
+def test_no_built_in_style_paints_a_gradient():
+    """Natural colours: no accent washes from a corner in the styles that come with Lienzo."""
+    assert all(style.gradient == 0 for style in STYLES.values())

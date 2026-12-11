@@ -6,10 +6,10 @@ from datetime import datetime
 from dataclasses import replace
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QBoxLayout, QWidget
 
-from ..core.color import RGB, readable_on
+from ..core.color import RGB, mix, readable_on
 from ..core.palette import Palette
 from ..core.style import Style, resolve
 from ..core.textos import hora
@@ -141,10 +141,7 @@ class StyleCard(QAbstractButton):
         painter.setClipPath(clip)
 
         # a little wallpaper: the shadows of the real one fading into its brightest zone
-        sky = QLinearGradient(preview.topLeft(), preview.bottomLeft())
-        sky.setColorAt(0.0, qcolor(self.palette_.panel))
-        sky.setColorAt(1.0, qcolor(self.palette_.bright))
-        painter.fillPath(clip, sky)
+        painter.fillPath(clip, qcolor(mix(self.palette_.panel, self.palette_.bright, 0.3)))  # a flat, quiet backdrop
 
         theme = resolve(self.style_, self.palette_)
         clock = theme.for_kind("reloj")
@@ -260,10 +257,7 @@ class TemplateCard(QAbstractButton):
         clip = QPainterPath()
         clip.addRoundedRect(preview, 12, 12)
         painter.setClipPath(clip)
-        sky = QLinearGradient(preview.topLeft(), preview.bottomLeft())
-        sky.setColorAt(0.0, qcolor(self.palette_.panel))
-        sky.setColorAt(1.0, qcolor(self.palette_.bright))
-        painter.fillPath(clip, sky)
+        painter.fillPath(clip, qcolor(mix(self.palette_.panel, self.palette_.bright, 0.3)))  # a flat, quiet backdrop
         theme = resolve(self.style_, self.palette_)
         screen = (0, 0, 1920, 1032)
         scale = preview.width() / 1920

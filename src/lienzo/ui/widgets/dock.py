@@ -362,7 +362,7 @@ class AppButton(BarButton):
     def restyle(self, theme: Theme, metrics: Metrics) -> None:
         # Only the colours and the font change the picture (tiles with initials); fetching the
         # real icon again on every step of the opacity slider would make it stutter.
-        reload = (theme.palette, theme.style.display_fonts) != (self.theme.palette, self.theme.style.display_fonts)
+        reload = (theme.palette, theme.style.display_fonts, theme.icons) != (self.theme.palette, self.theme.style.display_fonts, self.theme.icons)
         super().restyle(theme, metrics)
         if reload:
             self._load_pixmap()

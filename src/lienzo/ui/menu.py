@@ -30,20 +30,20 @@ def check_image(color: RGB) -> str:
 
 
 def stylesheet(theme: Theme) -> str:
-    surface = mix(theme.panel, (255, 255, 255), 0.07)
+    surface = mix(theme.panel, theme.text, 0.06)  # light styles get light menus
     return f"""
     QToolTip {{
         background: {css(surface)}; color: {css(theme.text)};
-        border: 1px solid {css((255, 255, 255), 0.16)}; padding: 4px 8px; font-size: 12px;
+        border: 1px solid {css(theme.text, 0.16)}; padding: 4px 8px; font-size: 12px;
     }}
     QMenu {{
         background: {css(surface)}; color: {css(theme.text)};
-        border: 1px solid {css((255, 255, 255), 0.14)}; border-radius: 10px; padding: 6px; font-size: 13px;
+        border: 1px solid {css(theme.text, 0.14)}; border-radius: 10px; padding: 6px; font-size: 13px;
     }}
     QMenu::item {{ padding: 6px 28px 6px 10px; border-radius: 6px; }}
     QMenu::item:selected {{ background: {css(theme.accent)}; color: {css(theme.on_accent)}; }}
     QMenu::item:disabled {{ color: {css(theme.text, 0.45)}; background: transparent; }}
-    QMenu::separator {{ height: 1px; background: {css((255, 255, 255), 0.12)}; margin: 5px 8px; }}
+    QMenu::separator {{ height: 1px; background: {css(theme.text, 0.12)}; margin: 5px 8px; }}
     QMenu::indicator {{ width: 14px; height: 14px; margin-left: 6px; }}
     QMenu::indicator:checked {{ image: url({check_image(theme.text)}); }}
     QMenu::indicator:checked:selected {{ image: url({check_image(theme.on_accent)}); }}

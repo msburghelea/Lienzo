@@ -61,6 +61,8 @@ def program_name(exe: str) -> str:
     stem = ntpath.splitext(ntpath.basename(exe))[0]
     if not stem:
         return "Programa"
+    if exe.replace("\\", "/").lower().endswith("lienzo/data/icon.ico"):
+        return "Lienzo"  # its own windows (the control panel)
     return FRIENDLY_NAMES.get(stem.lower(), stem[:1].upper() + stem[1:])
 
 

@@ -2,19 +2,24 @@
 
 Widgets de cristal para el escritorio de Windows que **toman los colores de tu fondo de pantalla**.
 
-![Lienzo sobre un fondo de atardecer: reloj, notas, monitor del sistema y la barra en el lugar de la de Windows](docs/lienzo.png)
+![Lienzo sobre un valle con niebla: ventana del escritorio, reloj, notas, monitor del sistema y la barra en el lugar de la de Windows](docs/lienzo.png)
 
-> **Versión 1.2.** [Descarga `Lienzo.exe`](https://github.com/msburghelea/Lienzo/releases/latest): un solo archivo, sin instalar Python.
+![Cambiando de plantilla: Productividad, Estudio, Terminal, Bienestar, Retro 95 y Minimalista](docs/plantillas.gif)
+
+[Vídeo de 30 segundos](docs/lienzo-demo.mp4) con las plantillas, el menú y el panel.
+
+> **Versión 1.3.** [Descarga `Lienzo.exe`](https://github.com/msburghelea/Lienzo/releases/latest): un solo archivo, sin instalar Python.
 
 ## Qué hace
 
 - **Plantillas.** Un escritorio completo en un clic: Productividad, Gaming, Minimalista, Estudio, Terminal, Viajero, Bienestar, Retro 95, Creativo y Centro de control. Cada una trae su estilo, sus widgets colocados sin solaparse y su forma de menú. Se deshace con un botón, y puedes guardar tu escritorio como plantilla propia. La primera vez que abres Lienzo, el panel te las enseña.
 - **Reloj y fecha**, **monitor del sistema** (procesador, memoria y disco) y **notas** que se guardan solas y sirven de lista de tareas: ☐ hace una tarea, un clic en la casilla (o Ctrl + clic en la línea, o Ctrl + Intro) la tacha.
-- **Diecisiete estilos** que se cambian con un clic y conservan tus colores, y que cambian mucho más que los bordes: cristal oscuro y claro, tipográfico, bento, **macOS** (claro y oscuro, con sombra suave), **Mica** de Windows 11, **Aero** de Windows 7 con su brillo, **Aurora** con degradado, **Neón** con resplandor, **Terminal** con líneas de monitor y letra monoespaciada, **Papel** con textura y letra con remates, **Cuaderno** cuadriculado y escrito a mano, **Brutalista** con borde grueso y sombra dura, **Retro 95** con relieve, **Matriz de puntos** y **Grafito**.
+- **Diecisiete estilos** que se cambian con un clic y conservan tus colores, y que cambian mucho más que los bordes: cristal oscuro y claro, tipográfico, bento, **macOS** (claro y oscuro, con sombra suave), **Mica** de Windows 11, **Aero** de Windows 7 con su brillo, **Escarcha**, cristal esmerilado con grano, **Neón** con resplandor, **Terminal** con líneas de monitor y letra monoespaciada, **Papel** con textura y letra con remates, **Cuaderno** cuadriculado y escrito a mano, **Brutalista** con borde grueso y sombra dura, **Retro 95** con relieve, **Matriz de puntos** y **Grafito**.
 - **Un estilo distinto para cada widget**, desde el panel o con clic derecho en modo edición.
+- **Iconos a juego.** Los iconos de apps, carpetas y archivos (barra, ventana del escritorio, accesos, menú, búsqueda y bandeja) siguen al estilo: sobre una placa como en macOS, monocromos, del color de acento, con brillo de neón o pixelados en Retro 95. Cada estilo trae el suyo y en Apariencia puedes elegir uno para todos o dejarlos originales.
 - **Crea tu estilo.** Parte de uno y ajusta superficie, opacidad, redondeo, color y grosor del borde, sombra, resplandor, textura, brillo de cristal, degradado, relieve, color fijo del panel, color del texto y las dos letras, viendo el cambio en directo. Expórtalo a un archivo para compartirlo e importa los de otros.
 - **Diagnóstico.** Una página del panel comprueba cada pieza en tu equipo (atajos, esquina activa, vigilancia del ratón, bandeja, zonas horarias, papelera…) y copia un informe con las últimas líneas del registro.
-- **Panel de control.** Activa o quita módulos, elige estilo y acento, y ajusta la opacidad del cristal y el redondeo con efecto inmediato. Se adapta al tamaño de la ventana, también en portátiles.
+- **Panel de control.** Activa o quita módulos, elige estilo y acento, y ajusta la opacidad del cristal y el redondeo con efecto inmediato. Se viste con tu estilo (colores, claro u oscuro, letras y esquinas), aparece en la barra mientras está abierto y se adapta al tamaño de la ventana, también en portátiles.
 - **Atenuar al usar una app.** Como en macOS: mientras trabajas en un programa, los widgets se apagan un poco y vuelven al volver al escritorio (en Apariencia).
 - **Una barra propia en lugar de la de Windows**, con todo lo que tenía: el tiempo, Inicio, búsqueda, vista de tareas, tus apps ancladas, los programas abiertos (con marca en el que estás usando), los iconos de la bandeja (Discord, Steam…), red, sonido y batería, hora y notificaciones, y minimizar todo. Con el escritorio a la vista es una píldora flotante; con un programa maximizado, una banda de lado a lado.
 - **Tu escritorio en una ventana.** Lienzo oculta los iconos que Windows pinta sobre el fondo y los pone en una ventana fija del escritorio: abrir con doble clic, arrastrar dentro y fuera, buscar, crear carpetas y documentos, cambiar nombres (F2), copiar y pegar, y borrar a la papelera (Supr), como en el Explorador. El botón de la pantalla de la barra la abre y la cierra. Si prefieres los iconos de siempre, un interruptor del panel los devuelve. La ventana del escritorio queda siempre por encima de los demás widgets.
@@ -23,7 +28,7 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 - **Búsqueda rápida con Alt + Espacio** (o el atajo que elijas en Panel → Sistema). Una caja en el centro de la pantalla que encuentra programas del menú Inicio (también por iniciales: «ll» da League of Legends), carpetas y archivos del escritorio, hace cuentas (`7,5*3`, `2^10`) y, si no hay nada, busca en la web.
 - **Vista previa de carpetas con Ctrl + clic.** Sobre una carpeta del Explorador, del escritorio de Windows o de las ventanas de Lienzo, abre una ventanita de cristal con lo que hay dentro, sin abrir nada. Dentro puedes entrar en subcarpetas, abrir archivos y arrastrarlos, y el mismo gesto sobre una subcarpeta abre otra vista previa al lado. Se mueven arrastrando la cabecera y la chincheta las deja abiertas hasta que pulses ×. El gesto se cambia en el panel: Ctrl + clic, Alt + clic o clic con la rueda.
 - **Portales de carpetas.** Una carpeta en el escritorio que se despliega con un clic: abre archivos, entra en subcarpetas, busca, arrastra archivos hacia fuera o suéltalos dentro. Se crean desde el panel de control o con clic derecho en una carpeta de la ventana del escritorio.
-- **Colores del fondo.** Al arrancar mira tu escritorio, saca el color más vivo como acento y tiñe el cristal con el tono de las sombras. Funciona con fondos animados de Wallpaper Engine porque lee lo que se ve en pantalla, no el archivo del fondo.
+- **Colores del fondo.** Al arrancar mira tu escritorio, saca su color más presente como acento, rebajado a un tono natural y tranquilo (nada de neón), y tiñe el cristal con un toque de las sombras. Funciona con fondos animados de Wallpaper Engine porque lee lo que se ve en pantalla, no el archivo del fondo.
 - **Legibilidad automática.** Si el fondo es muy claro, el cristal se vuelve más denso hasta que el texto se lee bien (contraste 6:1 o más).
 - **Cristal desenfocado** con esquinas redondeadas de verdad.
 - **Se mueven sin más.** Arrastra cualquier widget por su título o por un hueco; se pega a los bordes, al centro y a una rejilla. La chincheta que aparece arriba al pasar el ratón lo fija donde está.
@@ -33,11 +38,17 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 
 ![Las plantillas del panel de control](docs/plantillas.png)
 
+![El panel de control vistiéndose con cada estilo: cristal oscuro, papel, brutalista y terminal](docs/panel-estilo.gif)
+
+![Los iconos en cada modo (de arriba abajo: originales, placa, monocromo, acento, neón y pixelados), sobre cristal oscuro y sobre papel](docs/iconos.png)
+
 ![Los cuatro estilos: cristal oscuro, cristal claro, tipográfico y bento](docs/estilos.png)
 
 ![Nueve de los estilos nuevos: macOS, neón, terminal, papel, brutalista, retro 95, aero, matriz de puntos y cuaderno](docs/estilos-nuevos.jpg)
 
 ![Los widgets nuevos](docs/widgets.jpg)
+
+![El menú de Lienzo en forma de columna SAO, cayendo y recorriéndose con el teclado](docs/menu.gif)
 
 ![El menú de Lienzo: rueda, columna SAO, paleta de comandos y panel lateral](docs/menu.jpg)
 
@@ -193,7 +204,7 @@ La tipografía de los números es [Space Grotesk](https://github.com/floriankars
 .venv\Scripts\python -m pytest
 ```
 
-394 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja, los portales, el catálogo, la búsqueda rápida y la vista previa de carpetas (con un ratón simulado: las pruebas nunca enganchan el de verdad). Las pruebas nunca tocan tu escritorio real.
+404 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja, los portales, el catálogo, la búsqueda rápida y la vista previa de carpetas (con un ratón simulado: las pruebas nunca enganchan el de verdad). Las pruebas nunca tocan tu escritorio real.
 
 Para ver cómo quedaría con un fondo concreto sin abrir nada:
 
@@ -218,7 +229,8 @@ Deja `dist\Lienzo.exe` y lo prueba con `Lienzo.exe --self-test`, que comprueba q
 - [x] **0.4** Catálogo de widgets (calendario, previsión, pomodoro, portapapeles, red, discos) y búsqueda rápida
 - [x] **0.5** Vista previa de carpetas con Ctrl + clic (gesto configurable)
 - [x] **1.0** `Lienzo.exe` de un solo archivo, publicado automáticamente al etiquetar una versión
-- [x] **1.2** Plantillas, página de diagnóstico, atajos que no fallan (hilo propio y atajo de reserva) y menús que se ponen delante aunque otro programa tenga el foco
+- [x] **1.3** El panel se viste con tu estilo y aparece en la barra, plantillas instantáneas y colores naturales sin degradados
+- [x] **1.2** Iconos a juego con el estilo, plantillas, página de diagnóstico, atajos que no fallan (hilo propio y atajo de reserva) y menús que se ponen delante aunque otro programa tenga el foco
 - [x] **1.1** Trece estilos nuevos, once widgets nuevos, el menú de Lienzo en cinco formas, papelera y archivos en la ventana del escritorio, notas con tareas, atajos a elegir y panel adaptable
 
 Ideas para después: varios monitores, que el desenfoque siga a los fondos animados y más widgets en el catálogo.

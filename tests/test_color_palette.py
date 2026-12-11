@@ -65,7 +65,7 @@ def test_accent_is_always_usable_on_dark_glass():
         accent = normalise_accent(color)
         _, lightness, saturation = to_hls(accent)
         assert 0.60 <= lightness <= 0.86
-        assert saturation >= 0.5
+        assert 0.25 <= saturation <= 0.5  # natural colours, never neon
         assert contrast(accent, (22, 18, 12)) >= 4.5
 
 

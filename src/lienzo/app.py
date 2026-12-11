@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 import logging
+from contextlib import contextmanager
 import os
 import sys
 from importlib import resources
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QColorDialog, QMenu, QSystemTrayIcon
 from . import __version__
 from .core import autostart, guardian, trash
 from .core.config import real_config_dir
+from .core.style import ICON_MODES
 from .core.config import (
     BACKDROP_BLUR,
     BACKDROP_TINT,
@@ -719,7 +721,8 @@ class Lienzo(QObject):
 
     def _resolve_style(self, style: Style) -> Theme:
         blurred = self.config.backdrop == BACKDROP_BLUR and self.backdrop is not None and style.surface == GLASS
-        return resolve(style, self.config.palette, blurred=blurred, opacity=self.config.opacity, radius=self.config.radius)
+        icons = self.config.icon_mode if self.config.icon_mode in ICON_MODES else None
+        return resolve(style, self.config.palette, blurred=blurred, opacity=self.config.opacity, radius=self.config.radius, icons=icons)
 
     def _resolve_theme(self) -> Theme:
         self._style_themes: dict[str, Theme] = {}
@@ -732,7 +735,21 @@ class Lienzo(QObject):
             return chosen
         return None
 
+    @contextmanager
+    def _batch(self):
+        """Many changes in a row (a template): the theme, menu and panel are refreshed once, at the end."""
+        self._batching = True
+        try:
+            yield
+        finally:
+            self._batching = False
+        self._apply_theme()
+        self._sync_menu()
+        self.save()
+
     def _apply_theme(self) -> None:
+        if getattr(self, "_batching", False):
+            return
         self.theme = self._resolve_theme()
         sheet = stylesheet(self.theme)
         if sheet != self.app.styleSheet():  # re-polishing every widget is slow: only when it changes
@@ -856,6 +873,13 @@ class Lienzo(QObject):
         self.config.style = style_id if self.config.style_exists(style_id) else self.config.style
         self._sync_menu()
         self._apply_theme()
+        self.save()
+
+    def set_icon_mode(self, mode: str) -> None:
+        """How app and file icons look: as the style says ("estilo"), or one look for every style."""
+        self.config.icon_mode = mode if mode in ICON_MODES else "estilo"
+        self._apply_theme()
+        self._sync_menu()
         self.save()
 
     def set_widget_style(self, widget_id: str, style_id: str | None) -> None:
@@ -1061,30 +1085,29 @@ class Lienzo(QObject):
         if template is None:
             return False
         self._before_template = self._snapshot()
-        places = template.places or arrange(template.widgets, self.area(), self._sizes())
-        for kind in (*KINDS, *CATALOG):
-            if kind == DOCK:
-                continue
-            wanted = kind in template.widgets
-            cfg = self.config.widget(kind)
-            if cfg is None and wanted:
-                cfg = self._add_catalog_widget(kind) if kind in CATALOG else None
-            if cfg is None:
-                continue
-            if wanted and kind in places:
-                cfg.x, cfg.y = places[kind]
-                widget = self.widgets.get(kind)
-                if widget is not None:
-                    widget.move(cfg.x, cfg.y)
-            if cfg.visible != wanted or (wanted and kind not in self.widgets):
-                self.set_widget_visible(kind, wanted)
-        if self.config.style_exists(template.style):
-            self.set_style(template.style)
-        self.set_nav_style(template.nav_style)
-        self.set_dim_with_apps(template.dim_with_apps)
-        self._apply_theme()
+        with self._batch():
+            places = template.places or arrange(template.widgets, self.area(), self._sizes())
+            for kind in (*KINDS, *CATALOG):
+                if kind == DOCK:
+                    continue
+                wanted = kind in template.widgets
+                cfg = self.config.widget(kind)
+                if cfg is None and wanted:
+                    cfg = self._add_catalog_widget(kind) if kind in CATALOG else None
+                if cfg is None:
+                    continue
+                if wanted and kind in places:
+                    cfg.x, cfg.y = places[kind]
+                    widget = self.widgets.get(kind)
+                    if widget is not None:
+                        widget.move(cfg.x, cfg.y)
+                if cfg.visible != wanted or (wanted and kind not in self.widgets):
+                    self.set_widget_visible(kind, wanted)
+            if self.config.style_exists(template.style):
+                self.set_style(template.style)
+            self.set_nav_style(template.nav_style)
+            self.set_dim_with_apps(template.dim_with_apps)
         QTimer.singleShot(0, self.keep_desktop_on_top)
-        self.save()
         self.notify(f"Plantilla «{template.name}» aplicada. Si no te gusta: Panel → Plantillas → Deshacer")
         log.info("Plantilla aplicada: %s", template.id)
         return True
@@ -1097,23 +1120,22 @@ class Lienzo(QObject):
         if before is None:
             return
         self._before_template = None
-        for widget_id, (visible, x, y) in before["widgets"].items():
-            cfg = self.config.widget(widget_id)
-            if cfg is None:
-                continue
-            cfg.x, cfg.y = x, y
-            if widget_id in self.widgets:
-                self.widgets[widget_id].move(x, y)
-            if cfg.visible != visible:
-                self.set_widget_visible(widget_id, visible)
-        for cfg in self.config.widgets:  # widgets the template added
-            if cfg.id not in before["widgets"] and cfg.visible:
-                self.set_widget_visible(cfg.id, False)
-        self.set_style(before["style"])
-        self.set_nav_style(before["nav_style"])
-        self.set_dim_with_apps(before["dim"])
-        self._apply_theme()
-        self.save()
+        with self._batch():
+            for widget_id, (visible, x, y) in before["widgets"].items():
+                cfg = self.config.widget(widget_id)
+                if cfg is None:
+                    continue
+                cfg.x, cfg.y = x, y
+                if widget_id in self.widgets:
+                    self.widgets[widget_id].move(x, y)
+                if cfg.visible != visible:
+                    self.set_widget_visible(widget_id, visible)
+            for cfg in self.config.widgets:  # widgets the template added
+                if cfg.id not in before["widgets"] and cfg.visible:
+                    self.set_widget_visible(cfg.id, False)
+            self.set_style(before["style"])
+            self.set_nav_style(before["nav_style"])
+            self.set_dim_with_apps(before["dim"])
         self.notify("Escritorio devuelto a como estaba")
 
     def save_template(self, name: str) -> str:
@@ -1325,6 +1347,8 @@ class Lienzo(QObject):
 
     def _sync_menu(self) -> None:
         """Make the ticks in the menu match the real state."""
+        if getattr(self, "_batching", False):
+            return
         self._edit_action.setChecked(self.edit_mode)
         key = self.hotkey_in_use("buscar", self.config.search_hotkey)
         self._search_action.setText("Búsqueda rápida" + (f" ({hotkey_name(key)})" if self.config.quick_search and key != "ninguno" else ""))
@@ -1390,6 +1414,8 @@ class Lienzo(QObject):
         menu.popup(position)
 
     def _sync_panel(self) -> None:
+        if getattr(self, "_batching", False):
+            return
         if getattr(self, "panel", None) is not None and self.panel.isVisible():
             self.panel.sync()
 
@@ -1399,6 +1425,7 @@ class Lienzo(QObject):
             from .ui.control_panel import ControlPanel
 
             self.panel = ControlPanel(self)
+            self.panel.window_state_changed.connect(self._panel_window_changed)
         if page:
             self.panel.show_page(page)
         self.panel.show()
@@ -1476,6 +1503,12 @@ class Lienzo(QObject):
             launch(str(path if path.exists() else real_config_dir()))
         except OSError as exc:
             self.notify(f"No se ha podido abrir el registro: {exc.strerror or exc}")
+
+    def _panel_window_changed(self) -> None:
+        """The control panel appears in the bar like any program (the window hooks skip Lienzo itself)."""
+        dock = self.widgets.get(DOCK)
+        if isinstance(dock, DockWidget):
+            dock.window_changed()
 
     def open_config_folder(self) -> None:
         folder = real_config_dir()
