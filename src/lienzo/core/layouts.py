@@ -8,12 +8,19 @@ from .geometry import EDGE_MARGIN, Rect, keep_inside
 CLOCK, SYSTEM, NOTES, DOCK, PORTAL, DESKTOP = "reloj", "sistema", "notas", "dock", "portal", "escritorio"
 KINDS = (DESKTOP, CLOCK, SYSTEM, NOTES, DOCK)  # one of each; portals are as many as the user wants
 CALENDAR, POMODORO, CLIPBOARD, NETWORK, DISKS, FORECAST = "calendario", "pomodoro", "portapapeles", "red", "discos", "prevision"
-CATALOG = (CALENDAR, FORECAST, POMODORO, CLIPBOARD, NETWORK, DISKS)  # optional: off until the user turns them on
+RECYCLE, MUSIC, ANALOG, WORLD, COUNTDOWN, QUOTE = "papelera", "musica", "analogico", "mundial", "cuenta", "frase"
+HABITS, WATER, POWER, PHOTOS, LAUNCHER = "habitos", "agua", "energia", "fotos", "lanzador"
+CATALOG = (
+    CALENDAR, FORECAST, POMODORO, CLIPBOARD, NETWORK, DISKS,
+    RECYCLE, MUSIC, ANALOG, WORLD, COUNTDOWN, QUOTE, HABITS, WATER, POWER, PHOTOS, LAUNCHER,
+)  # optional: off until the user turns them on  # fmt: skip
 NAMES = {
     CLOCK: "Reloj y fecha", SYSTEM: "Monitor del sistema", NOTES: "Notas", DOCK: "Dock",
     PORTAL: "Portal de carpeta", DESKTOP: "Ventana del escritorio",
     CALENDAR: "Calendario", POMODORO: "Pomodoro", CLIPBOARD: "Portapapeles", NETWORK: "Red",
     DISKS: "Discos", FORECAST: "Previsión del tiempo",
+    RECYCLE: "Papelera", MUSIC: "Música", ANALOG: "Reloj de agujas", WORLD: "Reloj mundial", COUNTDOWN: "Cuenta atrás",
+    QUOTE: "Frase del día", HABITS: "Hábitos", WATER: "Agua", POWER: "Energía", PHOTOS: "Marco de fotos", LAUNCHER: "Accesos directos",
 }  # fmt: skip
 
 # Size of each widget at 100 %. The dock grows with its icons; this is its empty size.
@@ -30,6 +37,17 @@ SIZES: dict[str, tuple[int, int]] = {
     NETWORK: (300, 168),
     DISKS: (300, 212),
     FORECAST: (360, 176),
+    RECYCLE: (260, 176),
+    MUSIC: (340, 168),
+    ANALOG: (230, 230),
+    WORLD: (320, 220),
+    COUNTDOWN: (300, 172),
+    QUOTE: (360, 160),
+    HABITS: (360, 200),
+    WATER: (300, 170),
+    POWER: (360, 112),
+    PHOTOS: (340, 240),
+    LAUNCHER: (340, 210),
 }
 GAP = 20
 

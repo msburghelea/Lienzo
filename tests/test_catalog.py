@@ -11,7 +11,7 @@ from lienzo.core import catalog
 from lienzo.core.catalog import BREAK, FOCUS, ClipboardHistory, Pomodoro, RateMeter, clock_text, list_disks, month_grid, one_line, speed
 from lienzo.core.config import Config, WidgetConfig, load_config, save_config
 from lienzo.core.layouts import CALENDAR, CATALOG, CLIPBOARD, DISKS, FORECAST, NETWORK, POMODORO, SIZES, default_layout, free_spot
-from lienzo.core.search import FILE, FOLDER, PROGRAM, RESULT, WEB, SearchItem, build_index, calculate, fold, rank, web_item
+from lienzo.core.search import FILE, FOLDER, PROGRAM, RESULT, WEB, build_index, calculate, fold, rank, web_item
 from lienzo.core.weather import Weather, parse_daily, parse_forecast
 from lienzo.ui import quick_search as search_module
 from lienzo.ui.quick_search import QuickSearch
@@ -281,13 +281,18 @@ def make(app, monkeypatch, tmp_path):
 def test_catalog_widgets_are_off_until_turned_on_and_find_a_free_place(make):
     lienzo = make()
     assert not any(kind in lienzo.widgets for kind in CATALOG)
-    for kind in CATALOG:
+    first = CATALOG[:6]  # while there is room, nothing overlaps
+    for kind in first:
         lienzo.set_widget_visible(kind, True)
         assert lienzo.widgets[kind].isVisible()
     rects = [lienzo.widgets[k].geometry() for k in lienzo.widgets if k != "dock"]
     for index, a in enumerate(rects):
         for b in rects[index + 1 :]:
             assert not a.intersects(b), (a, b)
+    for kind in CATALOG[6:]:  # all of them at once: they may overlap, but stay on the screen
+        lienzo.set_widget_visible(kind, True)
+        geometry = lienzo.widgets[kind].geometry()
+        assert lienzo.widgets[kind].isVisible() and QRect(*AREA).contains(geometry), kind
     before = lienzo.widgets[CALENDAR].geometry()
     lienzo.set_widget_visible(CALENDAR, False)
     lienzo.set_widget_visible(CALENDAR, True)  # comes back where it was

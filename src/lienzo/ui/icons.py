@@ -31,6 +31,29 @@ def system_icon(path: str) -> QIcon | None:
     return None
 
 
+def shortcut_icon(path: str, theme: Theme | None, size: int, ratio: float = 1.0) -> QIcon:
+    """The picture of a shortcut in a folder view: its own icon, the program's, or a tile.
+
+    Windows' generic picture for a shortcut it cannot resolve (a blank page with
+    an arrow, typical of Steam games and other .url files) is never used: a tile
+    with initials says much more.
+    """
+    if sys.platform == "win32":
+        provider = QFileIconProvider()
+        sources = icon_sources(path)
+        if str(path).lower().endswith(".url"):
+            sources = sources[:-1]  # the .url itself only gives the blank page
+        for source in sources:
+            if not Path(source).exists():
+                continue
+            icon = QIcon(source) if source.lower().endswith(".ico") else provider.icon(QFileInfo(source))
+            if not icon.isNull() and not icon.pixmap(32, 32).isNull():
+                return icon
+    if theme is None:
+        return QFileIconProvider().icon(QFileInfo(str(path)))
+    return QIcon(initials_pixmap(display_name(path), theme, size, ratio))
+
+
 def tile_color(name: str, theme: Theme):  # noqa: ANN201
     """A calm colour per app: the accent's lightness, a hue that depends on the name."""
     hue = (zlib.crc32(name.lower().encode("utf-8")) % 360) / 360

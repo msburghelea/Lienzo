@@ -36,12 +36,15 @@ def random_palettes(count=60):
         yield extract_palette(pixels)
 
 
-def test_the_four_styles_exist_and_are_distinct():
-    assert set(STYLES) == {"cristal", "claro", "tipografico", "bento"}
+def test_the_styles_exist_and_are_distinct():
+    assert {"cristal", "claro", "tipografico", "bento", "macos", "macos-claro", "mica", "aero", "aurora", "neon", "terminal",
+            "papel", "cuaderno", "brutalista", "retro", "puntos", "grafito"} == set(STYLES)  # fmt: skip
     assert (CRISTAL.surface, CLARO.surface, TIPOGRAFICO.surface, BENTO.surface) == (GLASS, GLASS, BARE, SOLID)
     assert CLARO.light and not CRISTAL.light and BENTO.tiles
     assert get_style("bento") is BENTO and get_style("???") is CRISTAL
-    assert len({style.name for style in STYLES.values()}) == 4
+    assert len({style.name for style in STYLES.values()}) == len(STYLES)
+    looks = {(st.surface, st.light, st.shadow, st.texture, st.glow > 0, st.bevel, st.gloss > 0, st.gradient > 0, st.panel_color, st.radius) for st in STYLES.values()}
+    assert len(looks) == len(STYLES)  # each one really looks different, not only its corners
 
 
 def test_every_style_is_readable_on_any_wallpaper():

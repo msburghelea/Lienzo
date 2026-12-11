@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from dataclasses import replace
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QAbstractButton
+from PySide6.QtWidgets import QAbstractButton, QBoxLayout, QWidget
 
 from ..core.color import RGB, readable_on
 from ..core.palette import Palette
@@ -14,6 +15,7 @@ from ..core.style import Style, resolve
 from ..core.textos import hora
 from . import fonts
 from .painting import qcolor
+from .surface import paint_panel
 
 
 class ToggleSwitch(QAbstractButton):
@@ -149,9 +151,8 @@ class StyleCard(QAbstractButton):
         tile = QRectF(preview.x() + 12, preview.y() + 12, 74, 40)
         radius = min(clock.radius * 0.45, 12)
         if clock.panel_alpha > 0:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(qcolor(clock.panel, max(clock.panel_alpha, 0.55 if self.style_.surface != "sin-panel" else 0)))
-            painter.drawRoundedRect(tile, radius, radius)
+            clock = replace(clock, panel_alpha=max(clock.panel_alpha, 0.55))
+            tile = paint_panel(painter, tile, clock, radius, scale=0.45)
         painter.setPen(qcolor(clock.text))
         painter.setFont(fonts.make(theme.style.display_fonts, 17, QFont.Bold if theme.style.display_bold else QFont.Medium))
         painter.drawText(tile.adjusted(8, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, hora(datetime(2026, 1, 1, 21, 10)))
@@ -159,9 +160,8 @@ class StyleCard(QAbstractButton):
         side = theme.for_kind("sistema")
         small = QRectF(tile.right() + 8, tile.y(), preview.right() - tile.right() - 20, 40)
         if side.panel_alpha > 0:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(qcolor(side.panel, max(side.panel_alpha, 0.55)))
-            painter.drawRoundedRect(small, radius, radius)
+            side = replace(side, panel_alpha=max(side.panel_alpha, 0.55))
+            small = paint_panel(painter, small, side, radius, scale=0.45)
         for row in range(2):
             y = small.y() + 13 + row * 12
             painter.setPen(Qt.NoPen)
@@ -195,3 +195,35 @@ class StyleCard(QAbstractButton):
     def leaveEvent(self, event) -> None:  # noqa: N802
         self.update()
         super().leaveEvent(event)
+
+
+class WrapRow(QWidget):
+    """A row of buttons that becomes a column when there is no room for them side by side."""
+
+    def __init__(self, *widgets: QWidget, spacing: int = 8) -> None:
+        super().__init__()
+        self.items = list(widgets)
+        self.box = QBoxLayout(QBoxLayout.LeftToRight, self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(spacing)
+        for widget in self.items:
+            self.box.addWidget(widget, 0, Qt.AlignLeft)
+        self.box.addStretch(1)
+
+    def needed(self) -> int:
+        return sum(w.sizeHint().width() for w in self.items if not w.isHidden()) + self.box.spacing() * max(0, len(self.items) - 1)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        widest = max((w.minimumSizeHint().width() for w in self.items), default=0)
+        return QSize(widest, self.box.minimumSize().height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.needed(), self.box.sizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        direction = QBoxLayout.LeftToRight if self.width() >= self.needed() else QBoxLayout.TopToBottom
+        if self.box.direction() != direction:
+            self.box.setDirection(direction)
+            self.box.invalidate()
+            self.updateGeometry()  # taller or shorter now: the page lays out again
+        super().resizeEvent(event)

@@ -122,25 +122,44 @@ def test_gesture_in_a_folder_view_asks_for_a_preview(app, theme, tree, requests,
 
 def test_preview_window(app, theme, tree):
     popup = PeekPopup(theme)
+    closed = []
+    popup.closed.connect(closed.append)
     popup.show_folder(tree / "Fotos", QPoint(1800, 1000))
     assert popup.isVisible() and popup.title.text() == "FOTOS" and popup.view.root == tree / "Fotos"
     area = app.primaryScreen().availableGeometry()
     assert popup.geometry() == QRect(*popup_rect((1800, 1000), (460, 400), (area.x(), area.y(), area.width(), area.height())))
     names = sorted(popup.view.items.item(i).text() for i in range(popup.view.items.count()))
     assert names == ["2026", "playa.jpg"]
-    popup.show_folder(tree, QPoint(5, 5))  # already open: moves there and stays put
-    assert popup.title.text() == "RAIZ" and popup.geometry().topLeft() != QPoint(19, 19)
     popup.view.load(tree / "Fotos" / "2026")
     assert popup.title.text() == "2026"
-    popup.close_if_outside(popup.geometry().center())
-    assert popup.isVisible()
-    popup.close_if_outside(QPoint(1, 1))
-    assert not popup.isVisible()
-    popup.show_folder(tree, QPoint(5, 5))
-    assert popup.geometry().topLeft() == QPoint(19, 19)
-    QTest.keyClick(popup.view.search, Qt.Key_Escape)
-    QTest.keyClick(popup, Qt.Key_Escape)
-    assert not popup.isVisible()
+    assert popup.theme.panel_alpha >= 0.97 and popup.backdrop is None  # nearly solid: it sits over other things
+    # dragged from its header, freely
+    start = popup.pos()
+    grab = popup.title.mapTo(popup, popup.title.rect().center())
+    QTest.mousePress(popup, Qt.LeftButton, Qt.NoModifier, grab)
+    QTest.mouseMove(popup, grab + QPoint(40, 25))
+    QTest.mouseRelease(popup, Qt.LeftButton, Qt.NoModifier, grab + QPoint(40, 25))
+    assert popup.pos() == start + QPoint(40, 25)
+    popup.pin.clicked.emit()
+    assert popup.pinned
+    popup.close_button.click()
+    assert closed == [popup]
+
+
+def test_shortcuts_show_their_name_and_never_the_blank_page(app, theme, tmp_path):
+    folder = tmp_path / "escritorio"
+    folder.mkdir()
+    (folder / "Discord.lnk").write_bytes(b"")
+    (folder / "FINAL FANTASY VII REMAKE INTERGRADE.url").write_text("[InternetShortcut]\nURL=steam://rungameid/1462040\n", encoding="utf-8")
+    (folder / "Steam - Acceso directo.lnk").write_bytes(b"")
+    (folder / "notas.txt").write_text("x")
+    view = FolderView(folder)
+    view.set_theme(theme)
+    names = sorted(view.items.item(i).text() for i in range(view.items.count()))
+    assert names == ["Discord", "FINAL FANTASY VII REMAKE INTERGRADE", "Steam", "notas.txt"]
+    url = next(view.items.item(i) for i in range(view.items.count()) if view.items.item(i).text().startswith("FINAL"))
+    assert url.toolTip().startswith("FINAL FANTASY VII REMAKE INTERGRADE.url")  # the real name stays in the tooltip
+    assert not url.icon().isNull()
 
 
 # ------------------------------------------------------- outside of Lienzo
@@ -268,7 +287,7 @@ def make(app, monkeypatch, tmp_path):
         peek_requests().requested.disconnect(lienzo.show_peek)
         lienzo._retry_timer.stop()
         lienzo._save_timer.stop()
-        for window in (lienzo.panel, lienzo.peek_popup):
+        for window in [lienzo.panel, *lienzo.peek_popups]:
             if window is not None:
                 window.close()
         try:
@@ -286,13 +305,34 @@ def test_app_turns_the_preview_on_and_off(make, tree):
     lienzo = make()
     assert FolderView.peek_gesture == CTRL and lienzo.peek_service is None  # no hook away from Windows
     peek_requests().requested.emit(str(tree / "Fotos"), QPoint(200, 200))
-    assert lienzo.peek_popup.isVisible() and lienzo.peek_popup.folder == tree / "Fotos"
+    assert len(lienzo.peek_popups) == 1 and lienzo.peek_popups[0].isVisible() and lienzo.peek_popups[0].folder == tree / "Fotos"
     lienzo.set_peek_gesture("alt")
     assert FolderView.peek_gesture == ALT and lienzo.config.peek_gesture == ALT
     lienzo.set_peek(False)
-    assert FolderView.peek_gesture is None and not lienzo.peek_popup.isVisible()
+    assert FolderView.peek_gesture is None and lienzo.peek_popups == []
     lienzo.show_peek(str(tree), QPoint(1, 1))
-    assert not lienzo.peek_popup.isVisible()  # off: nothing opens
+    assert lienzo.peek_popups == []  # off: nothing opens
+
+
+def test_a_folder_inside_a_preview_opens_another_one(make, tree):
+    lienzo = make()
+    lienzo.show_peek(str(tree), QPoint(100, 100))
+    first = lienzo.peek_popups[0]
+    inside = first.geometry().center()
+    lienzo.show_peek(str(tree / "Fotos"), inside)  # the gesture on "Fotos" inside the first preview
+    assert [p.folder for p in lienzo.peek_popups] == [tree, tree / "Fotos"] and first.isVisible()
+    second = lienzo.peek_popups[1]
+    lienzo.show_peek(str(tree / "Fotos" / "2026"), second.geometry().center())
+    assert len(lienzo.peek_popups) == 3
+    lienzo.show_peek(str(tree / "Fotos"), first.geometry().topLeft() + QPoint(5, 5))  # from the first again
+    assert [p.folder for p in lienzo.peek_popups] == [tree, tree / "Fotos"]  # its old children went
+    lienzo.peek_popups[0].toggle_pinned()
+    lienzo._peek_pressed(QPoint(5000, 5000))  # a click elsewhere: the loose ones close
+    assert lienzo.peek_popups == [first] and first.isVisible()
+    lienzo.show_peek(str(tree / "Fotos"), QPoint(5000, 5000))  # a new one from outside: the pinned one stays
+    assert len(lienzo.peek_popups) == 2 and lienzo.peek_popups[0] is first
+    lienzo._peek_focus_check()
+    assert lienzo.peek_popups[0] is first
 
 
 def test_app_uses_the_watcher_on_windows(make, tree, monkeypatch):
@@ -302,11 +342,10 @@ def test_app_uses_the_watcher_on_windows(make, tree, monkeypatch):
     lienzo = make()
     assert made and made[0].started and lienzo.peek_service is not None
     made[0].on_gesture(500, 500, 9, "CabinetWClass")
-    assert wait_for(lambda: lienzo.peek_popup is not None)
-    assert lienzo.peek_popup is not None and lienzo.peek_popup.isVisible()
+    assert wait_for(lambda: len(lienzo.peek_popups) == 1)
+    assert lienzo.peek_popups[0].isVisible()
     made[0].on_press(1, 1)  # a click somewhere else closes it
-    assert wait_for(lambda: not lienzo.peek_popup.isVisible())
-    assert not lienzo.peek_popup.isVisible()
+    assert wait_for(lambda: lienzo.peek_popups == [])
     lienzo.shutdown()
     assert made[0].stopped and lienzo.peek_service is None
 

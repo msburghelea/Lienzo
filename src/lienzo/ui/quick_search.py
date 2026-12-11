@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import ctypes
 import logging
-import sys
 import time
-from ctypes import wintypes
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon, QPainter
-from PySide6.QtWidgets import QApplication, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from ..core.paths import special_folder
 from ..core.search import FILE, FOLDER, PROGRAM, RESULT, WEB, SearchItem, build_index, calculate, rank, start_menu_folders, web_item
@@ -26,62 +23,9 @@ from .panel import paint_glass
 
 log = logging.getLogger("lienzo")
 
-WM_HOTKEY = 0x0312
-MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
-VK_SPACE = 0x20
-HOTKEY_ID = 0x4C5A  # "LZ"
 INDEX_SECONDS = 60
 WIDTH = 640
 KIND_NAMES = {PROGRAM: "Programa", FILE: "Archivo", FOLDER: "Carpeta", WEB: "Web", RESULT: "Resultado · Intro para copiarlo"}
-
-
-class _HotkeyFilter(QAbstractNativeEventFilter):
-    def __init__(self, callback: Callable[[], None]) -> None:
-        super().__init__()
-        self.callback = callback
-
-    def nativeEventFilter(self, event_type, message):  # noqa: N802, ANN001, ANN201
-        if bytes(event_type) == b"windows_generic_MSG" and message:
-            msg = wintypes.MSG.from_address(int(message))
-            if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
-                self.callback()
-                return True, 0
-        return False, 0
-
-
-class GlobalHotkey:
-    """Alt + Space for the whole system (Windows only)."""
-
-    def __init__(self, callback: Callable[[], None]) -> None:
-        self.callback = callback
-        self.registered = False
-        self._filter: _HotkeyFilter | None = None
-
-    def register(self) -> bool:
-        if sys.platform != "win32" or self.registered:
-            return self.registered
-        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
-        user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
-        if not user32.RegisterHotKey(None, HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE):
-            log.warning("Alt + Espacio ya lo usa otro programa: la búsqueda rápida se abre desde la bandeja")
-            return False
-        self._filter = _HotkeyFilter(self.callback)
-        QApplication.instance().installNativeEventFilter(self._filter)
-        self.registered = True
-        return True
-
-    def unregister(self) -> None:
-        if not self.registered:
-            return
-        ctypes.windll.user32.UnregisterHotKey(None, HOTKEY_ID)  # type: ignore[attr-defined]
-        if self._filter is not None:
-            QApplication.instance().removeNativeEventFilter(self._filter)
-        self._filter = None
-        self.registered = False
-
-
-def make_hotkey(callback: Callable[[], None]) -> GlobalHotkey | None:
-    return GlobalHotkey(callback) if sys.platform == "win32" else None
 
 
 class QuickSearch(QWidget):

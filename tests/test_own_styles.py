@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from PySide6.QtCore import QPoint, QRect
+from PySide6.QtCore import QRect
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QMessageBox
 
@@ -227,7 +227,7 @@ def test_desktop_window_shows_both_desktops(app, theme, desktop_folders):
     mine, public = desktop_folders
     window = DesktopWindow(WidgetConfig(DESKTOP, DESKTOP, 32, 32), theme, None, AREA)
     names = [window.view.items.item(i).text() for i in range(window.view.items.count())]
-    assert names == ["Alpine", "notas.txt", "Steam.lnk"]  # folders first, no duplicates
+    assert names == ["Alpine", "notas.txt", "Steam"]  # folders first, no duplicates, shortcuts without .lnk
     window.view._activate(window.view.items.item(0))
     assert window.view.current == mine / "Alpine"
     window.view.go_back()

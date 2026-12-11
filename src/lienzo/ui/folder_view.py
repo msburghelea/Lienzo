@@ -29,9 +29,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.listing import Entry, drop_into, filter_entries, human_size, list_folder
+from ..core import trash
+from ..core.listing import Entry, drop_into, filter_entries, human_size, list_folder, new_folder, new_text_file, paste_into, rename
 from ..core.peek import LEFT, MIDDLE_BUTTON, matches
+from ..core.shortcuts import SHORTCUT_SUFFIXES, display_name
 from ..core.style import Theme
+from .icons import shortcut_icon
 from .menu import round_corners
 from .painting import css
 
@@ -72,6 +75,7 @@ class ItemList(QListWidget):
         self.setTextElideMode(Qt.ElideMiddle)  # keep the extension visible: "presupu…mudanza.pdf"
         self.setSpacing(2)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)  # renaming only with F2 or the menu
         self.setDragDropMode(QAbstractItemView.DragDrop)
         self.setDefaultDropAction(Qt.CopyAction)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -141,6 +145,7 @@ class FolderView(QWidget):
         self._entries: list[Entry] = []
         self._icons = QFileIconProvider()
         self._icon_cache: dict[str, QIcon] = {}
+        self._theme: Theme | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 0, 10, 8)
@@ -180,6 +185,17 @@ class FolderView(QWidget):
         layout.addWidget(self.footer)
 
         QShortcut(QKeySequence(Qt.Key_Backspace), self.items, self.go_back)
+        for keys, action in (
+            (QKeySequence.Delete, self.delete_selected),
+            (QKeySequence(Qt.Key_F2), self.rename_selected),
+            (QKeySequence("Ctrl+Shift+N"), self.create_folder),
+            (QKeySequence.Copy, self.copy_selected),
+            (QKeySequence.Paste, self.paste),
+            (QKeySequence(Qt.Key_F5), self.reload),
+        ):
+            QShortcut(keys, self.items, action, context=Qt.WidgetWithChildrenShortcut)
+        self.items.itemChanged.connect(self._renamed)
+        self._renaming: QListWidgetItem | None = None
 
         self._watcher = QFileSystemWatcher(self)
         self._watcher.directoryChanged.connect(lambda _path: self._reload_timer.start())
@@ -229,6 +245,11 @@ class FolderView(QWidget):
 
     def set_theme(self, theme: Theme) -> None:
         """Colours of the list, the search box and the texts, from the theme of the portal."""
+        first = self._theme is None
+        self._theme = theme
+        if first and self._entries:
+            self._icon_cache = {k: v for k, v in self._icon_cache.items() if Path(k).suffix.lower() not in SHORTCUT_SUFFIXES}
+            self._fill()  # shortcuts without an icon get their tile now that there are colours
         text, accent, dim = theme.text, theme.accent, theme.style.dim_alpha
         if getattr(self, "_theme_key", None) == (text, accent, dim):
             return  # re-applying a style sheet repaints every item: only when it changes
@@ -266,8 +287,9 @@ class FolderView(QWidget):
         shown = filter_entries(self._entries, self.search.text())
         self.items.clear()
         for entry in shown:
-            item = QListWidgetItem(self._icon_for(entry), entry.name)
+            item = QListWidgetItem(self._icon_for(entry), shown_name(entry.path) if not entry.is_dir else entry.name)
             item.setData(PATH_ROLE, str(entry.path))
+            item.setFlags(item.flags() | Qt.ItemIsEditable)
             item.setToolTip(entry.name if entry.is_dir else f"{entry.name}\n{human_size(entry.size)}")
             item.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
             self.items.addItem(item)
@@ -292,7 +314,11 @@ class FolderView(QWidget):
         suffix = entry.path.suffix.lower()
         key = str(entry.path) if suffix in _OWN_ICON else suffix
         if key not in self._icon_cache:
-            self._icon_cache[key] = self._icons.icon(QFileInfo(str(entry.path)))
+            if suffix in SHORTCUT_SUFFIXES:
+                size = self.items.iconSize().width()
+                self._icon_cache[key] = shortcut_icon(str(entry.path), self._theme, size, self.devicePixelRatioF())
+            else:
+                self._icon_cache[key] = self._icons.icon(QFileInfo(str(entry.path)))
         return self._icon_cache[key]
 
     # --------------------------------------------------------------- actions
@@ -311,6 +337,100 @@ class FolderView(QWidget):
         elif done:
             self.status.emit(f"{len(done)} elemento{'s' if len(done) != 1 else ''} añadido{'s' if len(done) != 1 else ''}")
 
+    # ---------------------------------------------------------- file actions
+    def selected_paths(self) -> list[Path]:
+        return [Path(item.data(PATH_ROLE)) for item in self.items.selectedItems()]
+
+    def delete_selected(self) -> None:
+        self.delete(self.selected_paths())
+
+    def delete(self, paths: list[Path]) -> None:
+        """To the Recycle Bin (it can be restored from there)."""
+        if not paths:
+            return
+        failed = trash.recycle(paths)
+        self.reload()
+        gone = len(paths) - len(failed)
+        if failed:
+            self.status.emit(f"No se ha podido borrar {failed[0][0].name}: {failed[0][1]}")
+        else:
+            self.status.emit(f"{gone} elemento{'s' if gone != 1 else ''} a la papelera" if gone != 1 else f"«{shown_name(paths[0])}» a la papelera")
+
+    def create_folder(self) -> None:
+        self._create(new_folder)
+
+    def create_text_file(self) -> None:
+        self._create(new_text_file)
+
+    def _create(self, make) -> None:  # noqa: ANN001
+        self.search.clear()
+        try:
+            path = make(self.current)
+        except OSError as exc:
+            self.status.emit(f"No se ha podido crear: {exc.strerror or exc}")
+            return
+        self.reload()
+        item = self._item_for(path)
+        if item is not None:
+            self.items.setCurrentItem(item)
+            self._start_rename(item)
+
+    def _item_for(self, path: Path) -> QListWidgetItem | None:
+        for index in range(self.items.count()):
+            if Path(self.items.item(index).data(PATH_ROLE)) == path:
+                return self.items.item(index)
+        return None
+
+    def rename_selected(self) -> None:
+        items = self.items.selectedItems()
+        if len(items) == 1:
+            self._start_rename(items[0])
+
+    def _start_rename(self, item: QListWidgetItem) -> None:
+        self._renaming = item
+        self.items.editItem(item)
+
+    def _renamed(self, item: QListWidgetItem) -> None:
+        if item is not self._renaming:
+            return
+        self._renaming = None
+        path = Path(item.data(PATH_ROLE))
+        new_name = item.text().strip()
+        if path.suffix.lower() in SHORTCUT_SUFFIXES and not new_name.lower().endswith(path.suffix.lower()):
+            new_name += path.suffix  # shortcuts are shown without it, so it is added back
+        if new_name == path.name:
+            return
+        try:
+            rename(path, new_name)
+        except ValueError as exc:
+            self.status.emit(f"No se ha podido cambiar el nombre: {exc}")
+        except OSError as exc:
+            self.status.emit(f"No se ha podido cambiar el nombre: {exc.strerror or exc}")
+        QTimer.singleShot(0, self.reload)
+
+    def copy_selected(self) -> None:
+        paths = self.selected_paths()
+        if paths:
+            data = QMimeData()
+            data.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+            QGuiApplication.clipboard().setMimeData(data)
+            self.status.emit(f"{len(paths)} copiado{'s' if len(paths) != 1 else ''}")
+
+    def can_paste(self) -> bool:
+        data = QGuiApplication.clipboard().mimeData()
+        return data is not None and data.hasUrls() and any(u.isLocalFile() for u in data.urls())
+
+    def paste(self) -> None:
+        if not self.can_paste():
+            return
+        sources = [Path(u.toLocalFile()) for u in QGuiApplication.clipboard().mimeData().urls() if u.isLocalFile()]
+        done, failed = paste_into(sources, self.current)
+        self.reload()
+        if failed:
+            self.status.emit(f"No se ha podido pegar {failed[0][0].name}: {failed[0][1]}")
+        elif done:
+            self.status.emit(f"{len(done)} elemento{'s' if len(done) != 1 else ''} pegado{'s' if len(done) != 1 else ''}")
+
     def _menu(self, pos) -> None:
         self.context_menu(self.items.itemAt(pos)).exec(self.items.viewport().mapToGlobal(pos))
 
@@ -326,11 +446,32 @@ class FolderView(QWidget):
             if self.offer_portals and path.is_dir():
                 menu.addAction("Crear un portal en el escritorio", lambda: self.portal_requested.emit(str(path)))
             menu.addAction("Mostrar en el Explorador", lambda: show_in_explorer(path))
+            menu.addSeparator()
+            if not item.isSelected():
+                self.items.clearSelection()
+                item.setSelected(True)
+            menu.addAction("Copiar\tCtrl+C", self.copy_selected)
             menu.addAction("Copiar ruta", lambda: QGuiApplication.clipboard().setText(str(path)))
+            menu.addAction("Cambiar nombre\tF2", lambda: self._start_rename(item))
+            count = len(self.items.selectedItems())
+            menu.addAction(f"Eliminar{f' ({count})' if count > 1 else ''}\tSupr", self.delete_selected)
         else:
+            new = menu.addMenu("Nuevo")
+            round_corners(new)
+            new.addAction("Carpeta\tCtrl+Mayús+N", self.create_folder)
+            new.addAction("Documento de texto", self.create_text_file)
+            paste = menu.addAction("Pegar\tCtrl+V", self.paste)
+            paste.setEnabled(self.can_paste())
+            menu.addSeparator()
             menu.addAction("Abrir esta carpeta en el Explorador", lambda: open_folder(self.current))
-            menu.addAction("Actualizar", self.reload)
+            menu.addAction("Papelera de reciclaje", trash.open_bin)
+            menu.addAction("Actualizar\tF5", self.reload)
         return menu
+
+
+def shown_name(path: Path) -> str:
+    """What a file is called on screen: shortcuts without ".lnk", ".url" or "- Acceso directo", like Windows."""
+    return display_name(path) if path.suffix.lower() in SHORTCUT_SUFFIXES else path.name
 
 
 def open_folder(folder: Path) -> None:

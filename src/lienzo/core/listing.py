@@ -111,3 +111,71 @@ def _free_name(path: Path, is_dir: bool) -> Path:
             candidate = path.with_name(f"{path.stem} ({counter}){path.suffix}")
         counter += 1
     return candidate
+
+
+# ------------------------------------------------------------- create, rename
+_FORBIDDEN = set('<>:"/\\|?*')
+_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def name_problem(name: str) -> str | None:
+    """Why ``name`` cannot be a file name on Windows, or ``None`` if it can."""
+    stripped = name.strip()
+    if not stripped or stripped in (".", ".."):
+        return "el nombre está vacío"
+    if any(ch in _FORBIDDEN or ord(ch) < 32 for ch in stripped):
+        return 'un nombre no puede llevar \\ / : * ? " < > |'
+    if stripped.rstrip(".") != stripped:
+        return "un nombre no puede acabar en punto"
+    if stripped.split(".")[0].lower() in _RESERVED:
+        return "Windows reserva ese nombre"
+    if len(stripped) > 200:
+        return "el nombre es demasiado largo"
+    return None
+
+
+def new_folder(parent: Path, name: str = "Nueva carpeta") -> Path:
+    target = _free_name(parent / name, True)
+    target.mkdir()
+    return target
+
+
+def new_text_file(parent: Path, name: str = "Nuevo documento de texto.txt") -> Path:
+    target = _free_name(parent / name, False)
+    target.write_text("", encoding="utf-8")
+    return target
+
+
+def rename(path: Path, new_name: str) -> Path:
+    """Rename keeping it in its folder. Raises ``ValueError`` with the reason, or ``OSError``."""
+    new_name = new_name.strip()
+    problem = name_problem(new_name)
+    if problem:
+        raise ValueError(problem)
+    target = path.with_name(new_name)
+    if target == path:
+        return path
+    if target.exists() and target.resolve() != path.resolve():  # a change of case alone is allowed
+        raise ValueError(f"ya hay algo llamado «{new_name}»")
+    path.rename(target)
+    return target
+
+
+def paste_into(sources: list[Path], folder: Path) -> tuple[list[Path], list[tuple[Path, str]]]:
+    """Paste copied files: always a copy (Explorer's Ctrl + V), never over an existing one."""
+    done: list[Path] = []
+    failed: list[tuple[Path, str]] = []
+    for source in sources:
+        try:
+            target = _free_name(folder / source.name, source.is_dir())
+            if source.is_dir():
+                if folder.resolve().is_relative_to(source.resolve()):
+                    failed.append((source, "no se puede copiar una carpeta dentro de sí misma"))
+                    continue
+                shutil.copytree(source, target)
+            else:
+                shutil.copy2(source, target)
+            done.append(target)
+        except OSError as exc:
+            failed.append((source, exc.strerror or str(exc)))
+    return done, failed

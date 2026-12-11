@@ -25,6 +25,9 @@ def main() -> int:
         for name in ("icon.png", "icon.ico", "fonts/SpaceGrotesk-Medium.ttf", "fonts/SpaceGrotesk-Bold.ttf"):
             if not (data / name).is_file():
                 raise FileNotFoundError(name)
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo("Asia/Tokyo")  # the world clock (tzdata inside the .exe)
         if sys.platform == "win32":
             from .core.peek_win32 import FolderFinder
 

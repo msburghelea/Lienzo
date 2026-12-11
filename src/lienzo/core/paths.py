@@ -16,8 +16,9 @@ _FOLDER_IDS = {
     "downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
     "documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
     "public_desktop": "{C4AA340D-F20F-4863-AFEF-F87EF2E6BA25}",
+    "pictures": "{33E28130-4E1E-4676-835A-98395C3BC3BB}",
 }
-_FALLBACK_NAMES = {"desktop": "Desktop", "downloads": "Downloads", "documents": "Documents"}
+_FALLBACK_NAMES = {"desktop": "Desktop", "downloads": "Downloads", "documents": "Documents", "pictures": "Pictures"}
 
 
 def _windows_known_folder(folder_id: str) -> Path | None:

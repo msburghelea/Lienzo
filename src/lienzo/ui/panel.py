@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..core.config import WidgetConfig
@@ -14,6 +14,7 @@ from ..core.style import Theme
 from . import fonts
 from .backdrop import Backdrop
 from .painting import qcolor
+from .surface import paint_panel
 
 WINDOW_FLAGS = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnBottomHint | Qt.NoDropShadowWindowHint
 CLOSE_SIZE = 22
@@ -22,12 +23,20 @@ WINDOWS_MESSAGE = b"windows_generic_MSG"  # how Qt labels the native events of a
 
 
 class WidgetWindow(QWidget):
-    """Base class: paints the glass, follows the theme and can be moved in edit mode."""
+    """Base class: paints the glass, follows the theme and can be moved.
+
+    A widget is dragged from any part that is not a control (its title, its
+    background), with no mode to turn on. The pin that appears on hover fixes
+    it where it is; edit mode can still move a pinned one, and hide any.
+    """
 
     kind = ""
     extra_flags = Qt.WindowType(0)  # e.g. the bar must not take the keyboard focus
+    room_for_effects = True  # False: no shadow or glow around it, the panel fills the whole window
     z_frozen = False  # set by DesktopLayer while Windows is showing the desktop
     moved = Signal()  # the user dropped it somewhere else (cfg.x / cfg.y already updated)
+    pin_changed = Signal()  # pinned or unpinned (cfg.options already updated)
+    options_changed = Signal()  # something kept in cfg.options changed: save it
     hide_requested = Signal(object)
     style_menu_requested = Signal(QPoint)  # right click in edit mode: the style of this widget
     message = Signal(str)
@@ -44,9 +53,15 @@ class WidgetWindow(QWidget):
         self._area = area
         self._overlay = _EditOverlay(self)
         self._overlay.hide()
+        self._press: QPoint | None = None  # direct drag: global position of the press
+        self._origin = QPoint()
+        self._dragging = False
         self.setFixedSize(*SIZES[self.kind])
         self.move(cfg.x, cfg.y)
         self.build()
+        self.pin = PinButton(self)
+        self.pin.clicked.connect(lambda: self.set_pinned(not self.pinned))
+        self.pin.hide()
         self.apply_theme()
 
     # ------------------------------------------------------------ for subclasses
@@ -69,12 +84,80 @@ class WidgetWindow(QWidget):
     def title_font(self) -> QFont:
         return fonts.make(self.theme.style.ui_fonts, 11, QFont.DemiBold, spacing=1.4)
 
+    # ------------------------------------------------------------ direct move
+    @property
+    def pinned(self) -> bool:
+        return bool(self.cfg.options.get("fijado"))
+
+    def set_pinned(self, pinned: bool) -> None:
+        if pinned:
+            self.cfg.options["fijado"] = True
+        else:
+            self.cfg.options.pop("fijado", None)
+        self.pin.update()
+        self.pin_changed.emit()
+
+    def can_move(self) -> bool:
+        """Whether it can be dragged now (the bar, as a taskbar, cannot; an open portal neither)."""
+        return True
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton and not self.pinned and self.can_move():
+            self._press = event.globalPosition().toPoint()
+            self._origin = self.pos()
+            self._dragging = False
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._press is not None:
+            delta = event.globalPosition().toPoint() - self._press
+            if self._dragging or delta.manhattanLength() >= DRAG_THRESHOLD:
+                if not self._dragging:
+                    self._dragging = True
+                    self.setCursor(Qt.SizeAllCursor)
+                x, y = keep_inside(self._origin.x() + delta.x(), self._origin.y() + delta.y(), self.width(), self.height(), self.area())
+                self.move(x, y)
+                return
+        super().mouseMoveEvent(event)
+
+    def finish_drag(self, event) -> bool:  # noqa: ANN001
+        """End a direct drag on release. True if there was one (the release is used up)."""
+        if event.button() != Qt.LeftButton or self._press is None:
+            return False
+        dragged = self._dragging
+        self._press = None
+        self._dragging = False
+        if dragged:
+            self.unsetCursor()
+            self.drop_at(self.x(), self.y())
+        return dragged
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if not self.finish_drag(event):
+            super().mouseReleaseEvent(event)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        if not self.edit_mode and self.can_pin():
+            self.pin.place()
+            self.pin.show()
+            self.pin.raise_()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.pin.hide()
+        super().leaveEvent(event)
+
+    def can_pin(self) -> bool:
+        return self.can_move() or self.pinned
+
     # --------------------------------------------------------------- edit mode
     @property
     def edit_mode(self) -> bool:
         return self._overlay.isVisible()
 
     def set_edit_mode(self, enabled: bool) -> None:
+        if enabled:
+            self.pin.hide()
         self._overlay.setGeometry(self.rect())
         self._overlay.setVisible(enabled)
         if enabled:
@@ -100,6 +183,8 @@ class WidgetWindow(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         self._overlay.setGeometry(self.rect())
+        if hasattr(self, "pin"):
+            self.pin.place()
         super().resizeEvent(event)
 
     def moveEvent(self, event) -> None:  # noqa: N802
@@ -119,32 +204,76 @@ class WidgetWindow(QWidget):
     # ------------------------------------------------------------------- paint
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        paint_glass(painter, self.rect(), self.theme, self.corner_radius(), self.backdrop, QRect(self.pos(), self.size()))
+        paint_glass(painter, self.rect(), self.theme, self.corner_radius(), self.backdrop, QRect(self.pos(), self.size()), outside=self.room_for_effects)
 
 
-def paint_glass(painter: QPainter, area: QRect, theme: Theme, radius: float, backdrop: Backdrop | None, where: QRect) -> None:
-    """A pane of glass filling ``area``. ``where`` is the same rectangle in screen coordinates."""
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
-    rect = QRectF(area).adjusted(0.5, 0.5, -0.5, -0.5)
-    radius = min(radius, rect.height() / 2)
-    path = QPainterPath()
-    path.addRoundedRect(rect, radius, radius)
+def paint_glass(painter: QPainter, area: QRect, theme: Theme, radius: float, backdrop: Backdrop | None, where: QRect, *, outside: bool = True) -> None:
+    """A panel filling ``area`` as the style says. ``where`` is the same rectangle in screen coordinates."""
+    paint_panel(painter, QRectF(area), theme, radius, backdrop, where, outside=outside)
 
-    painter.setClipPath(path)
-    if theme.blurred and backdrop is not None and backdrop.covers(where):
-        backdrop.paint(painter, QRectF(area), where)
-    painter.fillPath(path, qcolor(theme.panel, theme.panel_alpha))
 
-    sheen = QLinearGradient(QPointF(0, 0), QPointF(0, rect.height() * 0.6))
-    sheen.setColorAt(0.0, QColor(255, 255, 255, round(255 * theme.style.highlight_alpha)))
-    sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
-    painter.fillPath(path, sheen)
+class PinButton(QWidget):
+    """The pin at the top of a widget (on hover): fixes it where it is, or frees it again."""
 
-    painter.setClipping(False)
-    painter.setPen(QPen(QColor(255, 255, 255, round(255 * theme.style.border_alpha)), 1))
-    painter.setBrush(Qt.NoBrush)
-    painter.drawPath(path)
+    SIZE = 22
+    clicked = Signal()
+
+    def __init__(self, window: WidgetWindow) -> None:
+        super().__init__(window)
+        self._window = window
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.PointingHandCursor)
+        self._hover = False
+
+    def place(self) -> None:
+        self.move((self._window.width() - self.SIZE) // 2, 3)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._hover = True
+        self.setToolTip("Soltar: se podrá mover" if self._window.pinned else "Fijar aquí")
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        event.accept()  # never starts a drag of the widget
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+            self.setToolTip("Soltar: se podrá mover" if self._window.pinned else "Fijar aquí")
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        theme = self._window.theme
+        pinned = self._window.pinned
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(qcolor(theme.accent) if pinned else qcolor(theme.text, 0.22 if self._hover else 0.12))
+        painter.drawEllipse(QRectF(1, 1, self.SIZE - 2, self.SIZE - 2))
+        paint_pin(painter, QRectF(0, 0, self.SIZE, self.SIZE), qcolor(theme.on_accent) if pinned else qcolor(theme.text, 0.9))
+
+
+def paint_pin(painter: QPainter, rect: QRectF, color: QColor) -> None:
+    """A push pin, drawn (no icon font needed)."""
+    c = rect.center()
+    unit = rect.width() / 22
+    painter.save()
+    painter.translate(c)
+    painter.rotate(45)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(color)
+    painter.drawRoundedRect(QRectF(-3.2 * unit, -6.5 * unit, 6.4 * unit, 2.2 * unit), unit, unit)  # head
+    painter.drawRect(QRectF(-2.0 * unit, -4.5 * unit, 4.0 * unit, 4.8 * unit))  # body
+    painter.drawRoundedRect(QRectF(-4.4 * unit, 0.0, 8.8 * unit, 1.8 * unit), unit * 0.8, unit * 0.8)  # collar
+    pen = QPen(color, 1.4 * unit, Qt.SolidLine, Qt.RoundCap)
+    painter.setPen(pen)
+    painter.drawLine(QPointF(0, 1.8 * unit), QPointF(0, 6.8 * unit))  # needle
+    painter.restore()
 
 
 class _EditOverlay(QWidget):

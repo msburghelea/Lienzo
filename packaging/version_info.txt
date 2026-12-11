@@ -1,17 +1,17 @@
 # Version resource of Lienzo.exe (what Windows shows in Properties > Details).
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(1, 0, 0, 0), prodvers=(1, 0, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  ffi=FixedFileInfo(filevers=(1, 1, 0, 0), prodvers=(1, 1, 0, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[
     StringFileInfo([
       StringTable('0C0A04B0', [
         StringStruct('CompanyName', 'Mihai Sebastian Burghelea'),
         StringStruct('FileDescription', 'Lienzo: widgets de cristal para el escritorio de Windows'),
-        StringStruct('FileVersion', '1.0.0'),
+        StringStruct('FileVersion', '1.1.0'),
         StringStruct('InternalName', 'Lienzo'),
         StringStruct('LegalCopyright', 'MIT'),
         StringStruct('OriginalFilename', 'Lienzo.exe'),
         StringStruct('ProductName', 'Lienzo'),
-        StringStruct('ProductVersion', '1.0.0'),
+        StringStruct('ProductVersion', '1.1.0'),
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [0x0C0A, 1200])])

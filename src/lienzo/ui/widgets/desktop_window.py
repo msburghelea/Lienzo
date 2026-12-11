@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizeGrip, QToolButton, QVBoxLayout
 
@@ -31,6 +31,12 @@ MAX_WIDGET = 16_777_215
 class DesktopWindow(WidgetWindow):
     kind = DESKTOP
     portal_requested = Signal(str)
+    sank = Signal()  # clicked or shown: Windows may have put it under the other widgets
+
+    def event(self, event) -> bool:  # noqa: ANN001
+        if event.type() in (QEvent.WindowActivate, QEvent.Show):
+            self.sank.emit()
+        return super().event(event)
 
     def build(self) -> None:
         self.setMinimumSize(*MIN_SIZE)

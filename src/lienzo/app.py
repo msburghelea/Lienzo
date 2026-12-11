@@ -6,9 +6,9 @@ import json
 import logging
 import os
 import sys
-from pathlib import Path
 from importlib import resources
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QObject, QPoint, QRect, QTimer
@@ -17,7 +17,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QColorDialog, QMenu, QSystemTrayIcon
 
 from . import __version__
-from .core import autostart, guardian
+from .core import autostart, guardian, trash
 from .core.config import (
     BACKDROP_BLUR,
     BACKDROP_TINT,
@@ -48,9 +48,19 @@ from .core.layouts import (
     free_spot,
     portal_spot,
 )
+from .core.navigation import (
+    CORNERS,
+    NAV_STYLES,
+    NO_CORNER,
+    NavEntry,
+    NavSection,
+    corner_hit,
+)
 from .core.palette import extract_palette
 from .core.paths import special_folder
-from .core.shortcuts import launch
+from .core.peek import valid_gesture
+from .core.peek_win32 import make_mouse_watcher
+from .core.shortcuts import display_name, launch
 from .core.style import (
     BARE,
     CUSTOM_PREFIX,
@@ -72,18 +82,19 @@ from .core.windows import coverage, visible_window_rects
 from .ui import fonts
 from .ui.backdrop import Backdrop, blur, grab_screen, sample
 from .ui.desktop_layer import DesktopLayer
-from .ui.quick_search import QuickSearch, make_hotkey
-from .core.peek import valid_gesture
-from .core.peek_win32 import make_mouse_watcher
 from .ui.folder_view import FolderView, peek_requests
-from .ui.peek import PeekPopup, PeekService
-from .ui.weather_service import WeatherService
+from .ui.hotkeys import hotkey_name, make_hotkeys
 from .ui.menu import round_corners, stylesheet
+from .ui.navigators import NAVIGATORS, Navigator
 from .ui.panel import WidgetWindow
-from .ui.widgets.clock import ClockWidget
+from .ui.peek import PeekPopup, PeekService
+from .ui.quick_search import QuickSearch
+from .ui.weather_service import WeatherService
 from .ui.widgets.catalog import CATALOG_FACTORIES, ForecastWidget
+from .ui.widgets.clock import ClockWidget
 from .ui.widgets.desktop_window import DesktopWindow
 from .ui.widgets.dock import DockWidget
+from .ui.widgets.more import MORE_FACTORIES
 from .ui.widgets.notes import NotesWidget
 from .ui.widgets.portal import PortalWidget
 from .ui.widgets.system import SystemWidget
@@ -95,6 +106,7 @@ FACTORIES: dict[str, type[WidgetWindow]] = {
     CLOCK: ClockWidget, SYSTEM: SystemWidget, NOTES: NotesWidget, DOCK: DockWidget, PORTAL: PortalWidget,
     DESKTOP: DesktopWindow,
     **CATALOG_FACTORIES,
+    **MORE_FACTORIES,
 }  # fmt: skip
 
 CLEAN_LIMIT = 0.03  # up to 3 % of the desktop hidden by windows still counts as "clean"
@@ -145,8 +157,13 @@ class Lienzo(QObject):
         self.weather.updated.connect(lambda _weather: (self._place_bar(), self._sync_panel(), self._feed_forecast()))
         self.panel = None  # the control panel, created the first time it is opened
         self.quick_search: QuickSearch | None = None
-        self.hotkey = None
-        self.peek_popup: PeekPopup | None = None
+        self.hotkeys = None  # created on start (Windows only)
+        self.navigators: dict[str, Navigator] = {}  # the shapes of the menu, made when first used
+        self._corner_timer = QTimer(self, interval=120, timeout=self._check_corner)
+        self._corner_ticks = 0
+        self.peek_popups: list[PeekPopup] = []  # open previews, the last one on top
+        self._dim_timer = QTimer(self, interval=400, timeout=self._check_dim)
+        self._dimmed = False
         self.peek_service: PeekService | None = None
         peek_requests().requested.connect(self.show_peek)
         self.widgets: dict[str, WidgetWindow] = {}
@@ -203,6 +220,8 @@ class Lienzo(QObject):
             self.weather.start(self.config.weather_city)
         self.set_quick_search(self.config.quick_search, save=False)
         self.set_peek(self.config.peek, save=False)
+        self.set_wheel(self.config.wheel, save=False)
+        self.set_dim_with_apps(self.config.dim_with_apps, save=False)
         # before the screenshot, so the blur behind the glass has no icons in it
         self.layer.set_hide_icons(self.config.hide_icons, wait=True)
         self._capture()
@@ -229,7 +248,29 @@ class Lienzo(QObject):
         """Windows covering the desktop. None while Windows is showing the desktop: it is on top of them."""
         return [] if self.layer.raised else self._other_windows()
 
+    def keep_desktop_on_top(self) -> None:
+        """The desktop window above every other widget (they all live at the bottom of the screen).
+
+        Windows keeps "always at the bottom" windows in the order they were last
+        moved: whichever was touched last goes lowest. So the others are sent
+        down again, under the desktop window, whenever it might have sunk.
+        """
+        desk = self.widgets.get(DESKTOP)
+        if desk is None or not desk.isVisible():
+            return
+        api = self.layer.api
+        if self.layer.raised:  # «show desktop»: everything is topmost; the desktop window goes first again
+            api.set_topmost(int(desk.winId()), True)
+            return
+        for widget in self.widgets.values():
+            if widget is desk or isinstance(widget, DockWidget) or not widget.isVisible():
+                continue
+            if isinstance(widget, PortalWidget) and widget.is_open:
+                continue  # an open portal is in use: it stays where it is
+            api.send_to_bottom(int(widget.winId()))
+
     def _on_desktop_raised(self, raised: bool) -> None:
+        QTimer.singleShot(0, self.keep_desktop_on_top)
         if raised and self._wants_clean_capture:
             QTimer.singleShot(600, self._retry_capture)  # the desktop is free: good moment to look at it
 
@@ -332,19 +373,199 @@ class Lienzo(QObject):
         self.quick_search.set_theme(self.theme)
         self.quick_search.toggle()
 
+    def _hotkey_manager(self):  # noqa: ANN202
+        if self.hotkeys is None:
+            self.hotkeys = make_hotkeys()
+        return self.hotkeys
+
     def set_quick_search(self, enabled: bool, *, save: bool = True) -> None:
-        """Alt + Space for the quick search, or not (it stays in the tray menu either way)."""
+        """The shortcut for the quick search, or none (it stays in the tray menu either way)."""
         self.config.quick_search = enabled
-        if enabled and self.hotkey is None:
-            self.hotkey = make_hotkey(self.toggle_quick_search)
-            if self.hotkey is not None and not self.hotkey.register():
-                self.hotkey = None
-        elif not enabled and self.hotkey is not None:
-            self.hotkey.unregister()
-            self.hotkey = None
+        manager = self._hotkey_manager()
+        if manager is not None:
+            if enabled:
+                if not manager.set("buscar", self.config.search_hotkey, self.toggle_quick_search):
+                    self.notify(f"{hotkey_name(self.config.search_hotkey)} ya lo usa otro programa: elige otro atajo en Panel → Sistema")
+            else:
+                manager.remove("buscar")
         self._sync_menu()
         if save:
             self.save()
+
+    def set_search_hotkey(self, key: str) -> None:
+        self.config.search_hotkey = key
+        self.set_quick_search(self.config.quick_search)
+
+    # --------------------------------------------------------------- the menu
+    def _open_path(self, path: str, name: str) -> None:
+        try:
+            launch(path)
+        except OSError as exc:
+            self.notify(f"No se ha podido abrir {name}: {exc.strerror or exc}")
+
+    def menu_sections(self) -> list[NavSection]:
+        """Everything Lienzo's menu offers, in sections, as things are right now."""
+        from .ui.widgets.more import power_action
+
+        dock = self.config.widget(DOCK)
+        pinned = [p for p in (dock.options.get("items") if dock else []) or [] if isinstance(p, str)]
+        apps = [NavEntry(display_name(p), lambda p=p: self._open_path(p, display_name(p)), icon=p) for p in pinned]
+        apps.append(NavEntry("Búsqueda rápida", self.toggle_quick_search, detail="buscar programas archivos"))
+        folders = []
+        for name, key in (("Escritorio", "desktop"), ("Descargas", "downloads"), ("Documentos", "documents"), ("Imágenes", "pictures")):
+            path = str(special_folder(key))
+            folders.append(NavEntry(name, lambda p=path, n=name: self._open_path(p, n), icon=path))
+        for portal in self.portals():
+            folder = str(portal.options.get("folder", ""))
+            if folder:
+                name = folder.replace("\\", "/").rstrip("/").split("/")[-1]
+                folders.append(NavEntry(name, lambda f=folder, n=name: self._open_path(f, n), icon=folder))
+        folders.append(NavEntry("Papelera", trash.open_bin))
+        widgets = []
+        for kind in (*[k for k in KINDS if k != DOCK], *CATALOG):
+            cfg = self.config.widget(kind)
+            visible = bool(cfg and cfg.visible)
+            widgets.append(NavEntry(NAMES[kind], lambda k=kind, v=visible: self.set_widget_visible(k, not v), checked=visible))
+        styles = [NavEntry(style.name, lambda s=style.id: self.set_style(s), checked=self.config.style == style.id) for style in self.all_styles()]
+        lienzo = [
+            NavEntry("Panel de control", self.open_panel),
+            NavEntry("Ventana del escritorio", self.toggle_desktop_window),
+            NavEntry("Mostrar el escritorio", lambda: self.layer.api.press_keys(0x5B, 0x44), detail="win d minimizar"),
+            NavEntry("Modo edición", lambda: self.set_edit_mode(not self.edit_mode), checked=self.edit_mode),
+            NavEntry("Recolocar todo", self.reset_layout),
+            NavEntry("Tomar los colores del fondo", lambda: self.recapture(force=True)),
+            NavEntry("Atenuar con apps", lambda: self.set_dim_with_apps(not self.config.dim_with_apps), checked=self.config.dim_with_apps),
+        ]
+        system = [
+            NavEntry("Bloquear", lambda: power_action("bloquear")),
+            NavEntry("Suspender", lambda: power_action("suspender"), confirm=True),
+            NavEntry("Reiniciar", lambda: power_action("reiniciar"), confirm=True),
+            NavEntry("Apagar", lambda: power_action("apagar"), confirm=True),
+            NavEntry("Configuración de Windows", lambda: self._open_path("ms-settings:", "la configuración")),
+            NavEntry("Administrador de tareas", lambda: self._open_path("taskmgr.exe", "el Administrador de tareas")),
+        ]
+        return [
+            NavSection("apps", "Apps", apps), NavSection("carpetas", "Carpetas", folders), NavSection("widgets", "Widgets", widgets),
+            NavSection("estilo", "Estilo", styles), NavSection("lienzo", "Lienzo", lienzo), NavSection("sistema", "Sistema", system),
+        ]  # fmt: skip
+
+    def navigator(self) -> Navigator:
+        key = self.config.nav_style if self.config.nav_style in NAVIGATORS else "rueda"
+        if key not in self.navigators:
+            self.navigators[key] = NAVIGATORS[key](self.theme)
+        navigator = self.navigators[key]
+        navigator.set_theme(self.theme)
+        return navigator
+
+    def toggle_menu(self, point: QPoint | None = None) -> None:
+        navigator = self.navigator()
+        if navigator.isVisible():
+            navigator.close()
+        else:
+            for other in self.navigators.values():
+                other.close()
+            navigator.open_menu(self.menu_sections(), point)
+
+    # kept for the old name of the setting (the wheel was the first shape of the menu)
+    toggle_wheel = toggle_menu
+
+    def set_wheel(self, enabled: bool, *, save: bool = True) -> None:
+        """Lienzo's menu on a shortcut (and in a screen corner, if chosen)."""
+        self.config.wheel = enabled
+        manager = self._hotkey_manager()
+        if manager is not None:
+            if enabled:
+                if not manager.set("rueda", self.config.wheel_hotkey, self.toggle_menu):
+                    self.notify(f"{hotkey_name(self.config.wheel_hotkey)} ya lo usa otro programa: elige otro atajo para el menú")
+            else:
+                manager.remove("rueda")
+        self._update_corner()
+        self._sync_menu()
+        if save:
+            self.save()
+
+    def set_wheel_hotkey(self, key: str) -> None:
+        self.config.wheel_hotkey = key
+        self.set_wheel(self.config.wheel)
+
+    def set_nav_style(self, key: str) -> None:
+        if key in NAV_STYLES:
+            for navigator in self.navigators.values():
+                navigator.close()
+            self.config.nav_style = key
+            self._sync_menu()
+            self.save()
+
+    def set_hot_corner(self, corner: str) -> None:
+        self.config.hot_corner = corner if corner in CORNERS else NO_CORNER
+        self._update_corner()
+        self._sync_menu()
+        self.save()
+
+    def _update_corner(self) -> None:
+        if self.config.wheel and self.config.hot_corner != NO_CORNER:
+            self._corner_timer.start()
+        else:
+            self._corner_timer.stop()
+        self._corner_ticks = 0
+
+    def _check_corner(self, pos: QPoint | None = None) -> None:
+        """Push the mouse into the chosen corner (a moment) and the menu opens."""
+        from PySide6.QtGui import QCursor, QGuiApplication
+
+        pos = QCursor.pos() if pos is None else pos
+        screen = QGuiApplication.screenAt(pos) or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        g = screen.geometry()
+        if corner_hit((pos.x(), pos.y()), (g.x(), g.y(), g.width(), g.height()), self.config.hot_corner):
+            self._corner_ticks += 1
+            if self._corner_ticks == 2 and not self.navigator().isVisible():
+                inset = QPoint(260 if "izquierda" in self.config.hot_corner else -260, 260 if "arriba" in self.config.hot_corner else -260)
+                self.toggle_menu(pos + inset)
+        else:
+            self._corner_ticks = 0
+
+    def hotkey_failed(self, name: str) -> bool:
+        return self.hotkeys is not None and name in self.hotkeys.failed
+
+    # ------------------------------------------------- fade while an app is used
+    DIM_OPACITY = 0.38
+
+    def set_dim_with_apps(self, enabled: bool, *, save: bool = True) -> None:
+        """Like macOS: the widgets fade while you use a program, and come back on the desktop."""
+        self.config.dim_with_apps = enabled
+        if enabled:
+            self._dim_timer.start()
+            self._check_dim()
+        else:
+            self._dim_timer.stop()
+            self._apply_dim(False)
+        if save:
+            self.save()
+
+    def app_in_use(self) -> bool:
+        """A program window (one the bar lists) is the active one."""
+        api = self.layer.api
+        foreground = api.foreground_window()
+        return bool(foreground) and any(window.hwnd == foreground for window in api.list_windows())
+
+    def _check_dim(self) -> None:
+        self._apply_dim(self.app_in_use() and not self.edit_mode)
+
+    def _apply_dim(self, dim: bool) -> None:
+        if dim == self._dimmed:
+            return
+        self._dimmed = dim
+        from PySide6.QtCore import QPropertyAnimation
+
+        for widget in self.widgets.values():
+            if isinstance(widget, DockWidget):
+                continue
+            animation = QPropertyAnimation(widget, b"windowOpacity", widget)
+            animation.setDuration(220)
+            animation.setEndValue(self.DIM_OPACITY if dim else 1.0)
+            animation.start(QPropertyAnimation.DeleteWhenStopped)
 
     # ------------------------------------------------------------ folder peek
     def _peek_gesture(self) -> str | None:
@@ -368,8 +589,8 @@ class Lienzo(QObject):
             if self.peek_service is not None:
                 self.peek_service.stop()
                 self.peek_service = None
-            if self.peek_popup is not None:
-                self.peek_popup.close()
+            for popup in list(self.peek_popups):
+                popup.close()
         self._sync_menu()
         if save:
             self.save()
@@ -380,18 +601,48 @@ class Lienzo(QObject):
         self._sync_menu()
         self.save()
 
+    MAX_PEEKS = 6
+
+    def _peek_under(self, where: QPoint) -> int | None:
+        """Index of the preview at a screen point (the topmost), if any."""
+        for index in range(len(self.peek_popups) - 1, -1, -1):
+            if self.peek_popups[index].isVisible() and self.peek_popups[index].frameGeometry().contains(where):
+                return index
+        return None
+
+    def _close_peeks(self, keep: int = -1) -> None:
+        """Close the previews after ``keep`` (all with -1), except the pinned ones."""
+        for popup in list(self.peek_popups[keep + 1 :]):
+            if not popup.pinned:
+                popup.close()
+
     def show_peek(self, folder: str, where: QPoint) -> None:
         if not self.config.peek or not Path(folder).is_dir():
             return
-        if self.peek_popup is None:
-            self.peek_popup = PeekPopup(self.theme, self.backdrop)
-            self.peek_popup.message.connect(self.notify)
-        self.peek_popup.set_theme(self.theme, self.backdrop)
-        self.peek_popup.show_folder(Path(folder), where)
+        # From inside a preview: a new one beside it, and the ones it had opened go.
+        # From anywhere else: start again.
+        self._close_peeks(self._peek_under(where) if self._peek_under(where) is not None else -1)
+        while len(self.peek_popups) >= self.MAX_PEEKS:
+            self.peek_popups[0].close()
+        popup = PeekPopup(self.theme)
+        popup.message.connect(self.notify)
+        popup.closed.connect(self._peek_closed)
+        popup.focus_lost.connect(lambda: QTimer.singleShot(60, self._peek_focus_check))
+        self.peek_popups.append(popup)
+        popup.show_folder(Path(folder), where)
+
+    def _peek_closed(self, popup: PeekPopup) -> None:
+        if popup in self.peek_popups:
+            self.peek_popups.remove(popup)
+
+    def _peek_focus_check(self) -> None:
+        """Focus went from a preview to something that is not a preview: the loose ones close."""
+        if self.peek_popups and not isinstance(QApplication.activeWindow(), PeekPopup):
+            self._close_peeks()
 
     def _peek_pressed(self, where: QPoint) -> None:
-        if self.peek_popup is not None:
-            self.peek_popup.close_if_outside(where)
+        if self._peek_under(where) is None:
+            self._close_peeks()
 
     # ---------------------------------------------------------------- weather
     def set_weather_enabled(self, enabled: bool) -> None:
@@ -689,15 +940,22 @@ class Lienzo(QObject):
             return None
         widget = factory(cfg, self.theme.for_kind(cfg.kind), self.backdrop, self._area)  # its own style comes below
         widget.moved.connect(self.save)
+        widget.pin_changed.connect(self.save)
         widget.moved.connect(lambda w=widget: w.set_theme(self._theme_for(w), self.backdrop))  # what is behind it changed
         widget.hide_requested.connect(lambda w: self.set_widget_visible(w.cfg.id, False))
         widget.style_menu_requested.connect(lambda position, w=widget: self._show_widget_menu(w.cfg.id, position))
         widget.message.connect(self.notify)
+        widget.options_changed.connect(self.save)
+        if hasattr(widget, "set_desktop") and not isinstance(widget, DockWidget):
+            widget.set_desktop(self.layer.api)  # the music widget reads window titles and presses media keys
         widget.set_edit_mode(self.edit_mode)
         self._bring_on_screen(widget)
         self.widgets[cfg.id] = widget
         widget.show()
         self.layer.attach(widget)
+        if isinstance(widget, DesktopWindow):
+            widget.sank.connect(lambda: QTimer.singleShot(0, self.keep_desktop_on_top))
+        QTimer.singleShot(0, self.keep_desktop_on_top)  # a new widget must not cover the desktop window
         if isinstance(widget, DockWidget):
             widget.set_desktop(self.layer.api)
             widget.menu_requested.connect(self._show_menu_at)
@@ -861,7 +1119,8 @@ class Lienzo(QObject):
         menu = QMenu()
         round_corners(menu)
         menu.addAction("Panel de control…", self.open_panel)
-        menu.addAction("Búsqueda rápida (Alt + Espacio)", self.toggle_quick_search)
+        self._search_action = menu.addAction("Búsqueda rápida", self.toggle_quick_search)
+        self._wheel_action = menu.addAction("Menú de Lienzo", self.toggle_menu)
         menu.addSeparator()
         self._edit_action = QAction("Modo edición (mover widgets)", menu, checkable=True)
         self._edit_action.triggered.connect(self.set_edit_mode)
@@ -932,6 +1191,10 @@ class Lienzo(QObject):
     def _sync_menu(self) -> None:
         """Make the ticks in the menu match the real state."""
         self._edit_action.setChecked(self.edit_mode)
+        key = self.config.search_hotkey
+        self._search_action.setText("Búsqueda rápida" + (f" ({hotkey_name(key)})" if self.config.quick_search and key != "ninguno" else ""))
+        wheel_key = self.config.wheel_hotkey
+        self._wheel_action.setText("Menú de Lienzo" + (f" ({hotkey_name(wheel_key)})" if self.config.wheel and wheel_key != "ninguno" else ""))
         for kind, action in self._widget_actions.items():
             cfg = self.config.widget(kind)
             action.setChecked(bool(cfg and cfg.visible))
@@ -1049,12 +1312,13 @@ class Lienzo(QObject):
         self.menu.activateWindow()  # the bar never takes the focus: without this the menu would not close
 
     def shutdown(self) -> None:
+        for popup in list(self.peek_popups):
+            popup.close()
         if self.peek_service is not None:
             self.peek_service.stop()
             self.peek_service = None
-        if self.hotkey is not None:
-            self.hotkey.unregister()
-            self.hotkey = None
+        if self.hotkeys is not None:
+            self.hotkeys.clear()
         self.weather.stop()
         self._tray_timer.stop()
         if self.tray_host is not None:

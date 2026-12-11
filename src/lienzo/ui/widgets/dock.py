@@ -17,9 +17,25 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QRect, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QPoint,
+    QRect,
+    QRectF,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QSpacerItem, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QSizePolicy,
+    QSpacerItem,
+    QWidget,
+)
 
 from ...core import sysinfo
 from ...core.desktop import VK_LWIN, NoDesktop
@@ -28,12 +44,31 @@ from ...core.layouts import DOCK, SIZES
 from ...core.paths import special_folder
 from ...core.shortcuts import desktop_shortcuts, display_name, launch
 from ...core.style import Theme
-from ...core.taskbar import ACTIVATE, LAUNCH, MINIMIZE, Entry, Pinned, build_entries, click_action, describe_pinned
+from ...core.taskbar import (
+    ACTIVATE,
+    LAUNCH,
+    MINIMIZE,
+    Entry,
+    Pinned,
+    build_entries,
+    click_action,
+    describe_pinned,
+)
 from ...core.textos import hora
 from ...core.weather import Weather
 from .. import fonts
 from ..desktop_popup import DesktopPopup
-from ..glyphs import BATTERY, CHEVRON_UP, DESKTOP, SEARCH, SHOW_DESKTOP, SPEAKER, START, TASK_VIEW, paint_glyph
+from ..glyphs import (
+    BATTERY,
+    CHEVRON_UP,
+    DESKTOP,
+    SEARCH,
+    SHOW_DESKTOP,
+    SPEAKER,
+    START,
+    TASK_VIEW,
+    paint_glyph,
+)
 from ..icons import pixmap_for
 from ..menu import round_corners
 from ..painting import css, qcolor
@@ -72,7 +107,9 @@ class Metrics:
     def for_strip(cls, strip_height: int) -> "Metrics":
         height = max(32, min(56, strip_height - 2 * STRIP_MARGIN))
         icon = max(20, height - 14)
-        return cls(height=height, icon=icon, hover=icon + 4, cell_w=icon + 14, cell_h=height - 6, padding=8, glyph=round(icon * 0.64), radius=height / 2)
+        # padding: the ends of the pill are round, so the first and last icons need room from them
+        return cls(height=height, icon=icon, hover=icon + 4, cell_w=icon + 14, cell_h=height - 6, padding=max(12, round(height * 0.32)),
+                   glyph=round(icon * 0.64), radius=height / 2)  # fmt: skip
 
 
 class BarButton(QWidget):
@@ -387,6 +424,7 @@ class AppButton(BarButton):
 
 class DockWidget(WidgetWindow):
     kind = DOCK
+    room_for_effects = False  # thin: a shadow or glow would push its content out of the panel
     extra_flags = Qt.WindowDoesNotAcceptFocus  # a click on the bar must not take the focus from your program
     menu_requested = Signal(QPoint)  # right click on an empty part of the bar
     portal_requested = Signal(str)  # from the desktop in mini: "make a portal of this folder"
@@ -495,6 +533,12 @@ class DockWidget(WidgetWindow):
         if self.strip is not None:  # the strip is below the area the other widgets may use
             return self.strip.x(), self.strip.y(), self.strip.width(), self.strip.height()
         return super().area()
+
+    def can_move(self) -> bool:
+        return not self.replacing_taskbar  # as a taskbar it stays in the taskbar's place
+
+    def can_pin(self) -> bool:
+        return False  # a pin would sit on the icons; the bar is moved in edit mode or by dragging a gap
 
     def set_edit_mode(self, enabled: bool) -> None:
         super().set_edit_mode(enabled and not self.replacing_taskbar)  # as a taskbar it stays where the taskbar was

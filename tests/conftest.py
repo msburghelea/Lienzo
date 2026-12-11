@@ -31,7 +31,7 @@ def theme(app):
 
 
 @pytest.fixture(autouse=True)
-def hands_off_windows(monkeypatch):
+def hands_off_windows(monkeypatch, tmp_path):
     """Tests never touch the real desktop, taskbar or icons, even when run on Windows.
 
     Whoever needs a desktop passes a fake one; and no guardian process is started.
@@ -54,8 +54,12 @@ def hands_off_windows(monkeypatch):
     monkeypatch.setattr(app_module, "WeatherService", InlineWeather)
     monkeypatch.setattr(app_module, "make_desktop", NoDesktop)
     monkeypatch.setattr(app_module, "make_tray_host", lambda: None)
-    monkeypatch.setattr(app_module, "make_hotkey", lambda callback: None)  # never take Alt + Space from the real system
+    monkeypatch.setattr(app_module, "make_hotkeys", lambda: None)  # never take a shortcut from the real system
     monkeypatch.setattr(app_module, "make_mouse_watcher", lambda *args: None)  # never hook the real mouse
+    from lienzo.core import trash
+
+    monkeypatch.setattr(trash, "WINDOWS", False)  # a folder stands in for the Recycle Bin
+    monkeypatch.setenv("LIENZO_TRASH", str(tmp_path / "papelera"))
     monkeypatch.setattr(app_module.FolderView, "peek_gesture", None)  # a class setting: back to off after each test
     monkeypatch.setattr(guardian, "start", lambda pid: started.append(pid) or True)
     monkeypatch.setattr(weather_module, "fetch_json", no_network)

@@ -12,9 +12,17 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .peek import DEFAULT_GESTURE, valid_gesture
+from .navigation import CORNERS, DEFAULT_NAV, NAV_STYLES, NO_CORNER
 from .palette import Palette
-from .style import CUSTOM_PREFIX, DEFAULT_STYLE, STYLES, Style, style_from_dict, style_to_dict
+from .peek import DEFAULT_GESTURE, valid_gesture
+from .style import (
+    CUSTOM_PREFIX,
+    DEFAULT_STYLE,
+    STYLES,
+    Style,
+    style_from_dict,
+    style_to_dict,
+)
 
 VERSION = 1
 COLORS_FROM_WALLPAPER = "fondo"
@@ -83,7 +91,13 @@ class Config:
     tray_icons: bool = True  # the notification area icons in Lienzo's bar (while it replaces the Windows one)
     weather: bool = True  # the weather at the left of the bar
     weather_city: str = ""  # "" = worked out from the internet connection
-    quick_search: bool = True  # Alt + Space opens the quick search
+    quick_search: bool = True  # a shortcut opens the quick search
+    search_hotkey: str = "alt+espacio"
+    wheel: bool = True  # Lienzo's menu (it started as the app wheel)
+    wheel_hotkey: str = "ctrl+alt+espacio"
+    nav_style: str = DEFAULT_NAV  # how the menu looks: rueda, sao, cuadricula, paleta, lateral
+    hot_corner: str = NO_CORNER  # a screen corner that opens the menu
+    dim_with_apps: bool = False  # widgets fade while an app is in use (like macOS)
     peek: bool = True  # the folder preview gesture
     peek_gesture: str = DEFAULT_GESTURE  # which one: "ctrl", "alt" or "medio"
     custom_styles: list[Style] = field(default_factory=list)  # the styles the user made
@@ -112,6 +126,12 @@ class Config:
             "weather": self.weather,
             "weather_city": self.weather_city,
             "quick_search": self.quick_search,
+            "search_hotkey": self.search_hotkey,
+            "wheel": self.wheel,
+            "wheel_hotkey": self.wheel_hotkey,
+            "nav_style": self.nav_style,
+            "hot_corner": self.hot_corner,
+            "dim_with_apps": self.dim_with_apps,
             "peek": self.peek,
             "peek_gesture": self.peek_gesture,
             "custom_styles": [style_to_dict(style) for style in self.custom_styles],
@@ -155,10 +175,23 @@ class Config:
             weather_city=str(data["weather_city"])[:80] if isinstance(data.get("weather_city"), str) else "",
             custom_styles=custom,
             quick_search=data.get("quick_search") is not False,
+            search_hotkey=_hotkey(data.get("search_hotkey"), "alt+espacio"),
+            wheel=data.get("wheel") is not False,
+            wheel_hotkey=_hotkey(data.get("wheel_hotkey"), "ctrl+alt+espacio"),
+            nav_style=data.get("nav_style") if data.get("nav_style") in NAV_STYLES else DEFAULT_NAV,
+            hot_corner=data.get("hot_corner") if data.get("hot_corner") in CORNERS else NO_CORNER,
+            dim_with_apps=data.get("dim_with_apps") is True,
             peek=data.get("peek") is not False,
             peek_gesture=valid_gesture(data.get("peek_gesture")),
             widgets=widgets,
         )
+
+
+HOTKEY_KEYS = ("alt+espacio", "ctrl+espacio", "ctrl+alt+espacio", "win+alt+espacio", "alt+q", "ctrl+alt+r", "ctrl+shift+espacio", "ninguno")
+
+
+def _hotkey(value: object, default: str) -> str:
+    return value if isinstance(value, str) and value in HOTKEY_KEYS else default
 
 
 def _number(value: object, kind: type, low: float, high: float):  # noqa: ANN202

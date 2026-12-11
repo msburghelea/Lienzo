@@ -42,6 +42,7 @@ MAX_WIDGET = 16_777_215  # Qt's "no limit"
 
 class PortalWidget(WidgetWindow):
     kind = PORTAL
+    room_for_effects = False  # thin: a shadow or glow would push its content out of the panel
     remove_requested = Signal(object)
 
     def build(self) -> None:
@@ -213,7 +214,12 @@ class PortalWidget(WidgetWindow):
     def _on_tile(self, position) -> bool:  # noqa: ANN001
         return self.tile.geometry().contains(position)
 
+    def can_move(self) -> bool:
+        return not self.is_open and not self.animating
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self.finish_drag(event):
+            return  # it was moved, not clicked
         if event.button() == Qt.LeftButton and self._on_tile(event.position().toPoint()):
             self.toggle()
         super().mouseReleaseEvent(event)
