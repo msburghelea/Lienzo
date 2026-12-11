@@ -8,7 +8,7 @@ Keeping them apart is what lets the user swap one without touching the other.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 
 from .color import RGB, contrast, from_hls, over, readable_on, to_hls, with_lightness
 from .palette import Palette
@@ -50,8 +50,105 @@ TILE_ACCENT, TILE_LIGHT, TILE_DARK = "acento", "claro", "oscuro"
 BENTO_TILES = {"reloj": TILE_ACCENT, "notas": TILE_LIGHT}
 
 
-def get_style(style_id: str) -> Style:
+def get_style(style_id: str, custom: dict[str, Style] | None = None) -> Style:
+    """A built-in style, or one of the user's (``custom``); the dark glass if it does not exist."""
+    if custom and style_id in custom:
+        return custom[style_id]
     return STYLES.get(style_id, CRISTAL)
+
+
+# ------------------------------------------------------------ your own styles
+CUSTOM_PREFIX = "propio-"
+SURFACES = (GLASS, SOLID, BARE)
+# The fonts a style can use for the big numbers, by the name shown to the user.
+DISPLAY_FONTS: dict[str, tuple[str, ...]] = {
+    "Space Grotesk": ("Space Grotesk", "Segoe UI Variable Display", "Segoe UI"),
+    "Segoe UI": ("Segoe UI Variable Display", "Segoe UI"),
+    "Bahnschrift": ("Bahnschrift", "Segoe UI"),
+    "Monoespaciada": ("Cascadia Mono", "Consolas", "Courier New"),
+    "Con remates": ("Georgia", "Cambria", "Times New Roman"),
+}
+# What a style may set, with its limits (the rest of a Style is fixed).
+_LIMITS: dict[str, tuple[float, float]] = {
+    "panel_alpha": (0.0, 1.0),  # glass is kept below MAX_PANEL_ALPHA when resolved; solid tiles use 1
+    "radius": (0, 40),
+    "border_alpha": (0.0, 0.8),
+    "highlight_alpha": (0.0, 0.5),
+    "dim_alpha": (0.45, 0.9),
+}
+FILE_FORMAT = "lienzo-estilo"
+
+
+def display_font_name(style: Style) -> str:
+    for name, families in DISPLAY_FONTS.items():
+        if families == style.display_fonts:
+            return name
+    return "Space Grotesk"
+
+
+def style_to_dict(style: Style) -> dict:
+    """A style as plain JSON data (for the config file and for sharing it)."""
+    return {
+        "id": style.id,
+        "name": style.name,
+        "surface": style.surface,
+        "light": style.light,
+        "tiles": style.tiles,
+        "panel_alpha": round(style.panel_alpha, 2),
+        "radius": style.radius,
+        "border_alpha": round(style.border_alpha, 2),
+        "highlight_alpha": round(style.highlight_alpha, 2),
+        "dim_alpha": round(style.dim_alpha, 2),
+        "display_bold": style.display_bold,
+        "display_font": display_font_name(style),
+    }
+
+
+def style_from_dict(data: object, *, style_id: str | None = None) -> Style | None:
+    """Read a style written by ``style_to_dict``. Odd values are corrected; ``None`` if it is not a style."""
+    if not isinstance(data, dict):
+        return None
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    base = CRISTAL
+    values: dict = {}
+    for key, (low, high) in _LIMITS.items():
+        raw = data.get(key, getattr(base, key))
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raw = getattr(base, key)
+        value = min(high, max(low, raw))
+        values[key] = int(round(value)) if key == "radius" else round(float(value), 2)
+    surface = data.get("surface") if data.get("surface") in SURFACES else GLASS
+    font = data.get("display_font") if data.get("display_font") in DISPLAY_FONTS else "Space Grotesk"
+    identifier = style_id or data.get("id")
+    if not isinstance(identifier, str) or not identifier.startswith(CUSTOM_PREFIX):
+        identifier = CUSTOM_PREFIX + "1"
+    return Style(
+        id=identifier,
+        name=name.strip()[:40],
+        surface=surface,
+        light=data.get("light") is True,
+        tiles=data.get("tiles") is True and surface == SOLID,
+        display_bold=data.get("display_bold") is True,
+        display_fonts=DISPLAY_FONTS[font],
+        **values,
+    )
+
+
+def derive_style(base: Style, style_id: str, name: str) -> Style:
+    """A new style of the user's, starting from ``base``."""
+    return replace(base, id=style_id, name=name)
+
+
+def edit_style(style: Style, **changes) -> Style:
+    """``style`` with some fields changed, through the same checks as a file from outside."""
+    data = style_to_dict(style)
+    data.update(changes)
+    return style_from_dict(data, style_id=style.id) or style
+
+
+STYLE_FIELDS = tuple(f.name for f in fields(Style))
 
 
 @dataclass(frozen=True)

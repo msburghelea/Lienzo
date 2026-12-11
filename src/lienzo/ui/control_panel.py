@@ -15,6 +15,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QComboBox,
+    QFileDialog,
+    QMessageBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -33,7 +36,18 @@ from ..core import autostart
 from ..core.color import RGB, mix
 from ..core.config import BACKDROP_BLUR, BACKDROP_TINT, COLORS_FROM_WALLPAPER
 from ..core.layouts import KINDS
-from ..core.style import CRISTAL, GLASS, MAX_OPACITY, MAX_RADIUS, MIN_OPACITY, STYLES, get_style, resolve
+from ..core.style import (
+    BARE,
+    CRISTAL,
+    DISPLAY_FONTS,
+    GLASS,
+    MAX_OPACITY,
+    MAX_RADIUS,
+    MIN_OPACITY,
+    SOLID,
+    display_font_name,
+    resolve,
+)
 from . import fonts
 from .controls import ColorDot, StyleCard, ToggleSwitch
 from .painting import css
@@ -50,12 +64,15 @@ PRESET_ACCENTS: tuple[tuple[str, RGB], ...] = (
     ("Menta", (100, 210, 170)),
 )
 DESCRIPTIONS = {
+    "escritorio": "Tus archivos del escritorio en una ventana fija (el botón de la pantalla de la barra la abre y cierra)",
     "reloj": "Hora y fecha en grande",
     "sistema": "Procesador, memoria y disco",
     "notas": "Una nota siempre a mano",
     "dock": "Tus apps y los programas abiertos",
 }
-PAGES = (("modulos", "Módulos"), ("apariencia", "Apariencia"), ("sistema", "Sistema"))
+PAGES = (("modulos", "Módulos"), ("apariencia", "Apariencia"), ("estilos", "Crear tu estilo"), ("sistema", "Sistema"))
+SURFACE_NAMES = {GLASS: "Cristal", SOLID: "Sólido", BARE: "Sin panel"}
+CARD_COLUMNS = 4
 
 
 class ControlPanel(QWidget):
@@ -80,7 +97,10 @@ class ControlPanel(QWidget):
         brand = self._label("Lienzo", "brand")
         sidebar.addWidget(brand)
         sidebar.addSpacing(18)
-        builders = {"modulos": self._build_modules, "apariencia": self._build_look, "sistema": self._build_system}
+        builders = {
+            "modulos": self._build_modules, "apariencia": self._build_look,
+            "estilos": self._build_editor, "sistema": self._build_system,
+        }  # fmt: skip
         self.page_buttons: dict[str, QPushButton] = {}
         for index, (key, title) in enumerate(PAGES):
             button = QPushButton(title)
@@ -198,7 +218,11 @@ class ControlPanel(QWidget):
         self.taskbar_switch = self._switch(app.set_replace_taskbar)
         self.icons_switch = self._switch(app.set_hide_icons)
         layout.addWidget(self._row("Sustituir la barra de Windows", "La barra de Lienzo ocupa su sitio mientras está abierto", self.taskbar_switch))
-        layout.addWidget(self._row("Ocultar los iconos de Windows", "Vuelven al salir de Lienzo", self.icons_switch))
+        layout.addWidget(self._row(
+            "Ocultar los iconos de Windows",
+            "Apágalo para tener los iconos de siempre sobre el fondo. Vuelven solos al salir de Lienzo.",
+            self.icons_switch,
+        ))  # fmt: skip
 
         self._section(layout, "Barra")
         self.tray_switch = self._switch(app.set_tray_icons)
@@ -235,19 +259,15 @@ class ControlPanel(QWidget):
         page, layout = self._page("Apariencia", "Tus colores salen del fondo de pantalla. Cambia el estilo sin perderlos.")
 
         self._section(layout, "Estilo")
-        cards = QHBoxLayout()
-        cards.setSpacing(12)
+        self.cards_grid = QGridLayout()
+        self.cards_grid.setHorizontalSpacing(12)
+        self.cards_grid.setVerticalSpacing(10)
+        self.cards_grid.setColumnStretch(CARD_COLUMNS, 1)
         self.style_group = QButtonGroup(self)
         self.style_group.setExclusive(True)
         self.style_cards: dict[str, StyleCard] = {}
-        for style in STYLES.values():
-            card = StyleCard(style)
-            card.clicked.connect(lambda _=False, s=style.id: app.set_style(s))
-            self.style_group.addButton(card)
-            self.style_cards[style.id] = card
-            cards.addWidget(card)
-        cards.addStretch(1)
-        layout.addLayout(cards)
+        self._cards_key: tuple | None = None
+        layout.addLayout(self.cards_grid)
 
         self._section(layout, "Color de acento")
         self.wallpaper_switch = self._switch(app.use_wallpaper_colors)
@@ -304,8 +324,257 @@ class ControlPanel(QWidget):
         layout.addWidget(self.opacity_note)
         self.blur_switch = self._switch(lambda checked: app.set_backdrop(BACKDROP_BLUR if checked else BACKDROP_TINT))
         layout.addWidget(self._row("Desenfocar lo que hay detrás", "Solo en los estilos de cristal", self.blur_switch))
+
+        self._section(layout, "Estilo de cada widget")
+        note = self._label("Cada widget puede llevar un estilo distinto. También en modo edición, con clic derecho sobre él.", "dim")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.widget_style_rows = QVBoxLayout()
+        self.widget_style_rows.setSpacing(8)
+        layout.addLayout(self.widget_style_rows)
+        self.widget_style_boxes: dict[str, QComboBox] = {}
+        self._widget_styles_key: tuple | None = None
+        self._widget_style_labels: list[QLabel] = []
         layout.addStretch(1)
         return page
+
+    def _build_editor(self) -> QWidget:
+        app = self.lienzo
+        page, layout = self._page(
+            "Crear tu estilo",
+            "Parte de un estilo y cámbialo a tu gusto: los widgets que lo usan cambian al momento. "
+            "Puedes exportarlo a un archivo para compartirlo e importar los de otros.",
+        )
+        top = QHBoxLayout()
+        self.editing_box = QComboBox()
+        self.editing_box.setObjectName("field")
+        self.editing_box.setMinimumWidth(220)
+        self.editing_box.currentIndexChanged.connect(self._editing_changed)
+        top.addWidget(self.editing_box)
+        top.addWidget(self._button("Nuevo a partir del actual", self._new_style, primary=True))
+        top.addWidget(self._button("Importar…", self._import_style))
+        top.addStretch(1)
+        layout.addLayout(top)
+        self.editor_empty = self._label("Todavía no has creado ningún estilo. Empieza con «Nuevo a partir del actual».", "dim")
+        self.editor_empty.setWordWrap(True)
+        layout.addWidget(self.editor_empty)
+
+        self.editor = QWidget()
+        form = QHBoxLayout(self.editor)
+        form.setContentsMargins(0, 8, 0, 0)
+        form.setSpacing(24)
+        self.editor_preview = StyleCard(CRISTAL, scale=1.7)
+        self.editor_preview.setCheckable(False)
+        self.editor_preview.setCursor(Qt.ArrowCursor)
+        preview_column = QVBoxLayout()
+        preview_column.addWidget(self.editor_preview)
+        preview_column.addStretch(1)
+        form.addLayout(preview_column)
+
+        fields = QGridLayout()
+        fields.setHorizontalSpacing(12)
+        fields.setVerticalSpacing(10)
+        fields.setColumnStretch(1, 1)
+        row = 0
+
+        def add(label: str, control: QWidget, extra: QWidget | None = None) -> None:
+            nonlocal row
+            fields.addWidget(self._label(label, "strong"), row, 0)
+            fields.addWidget(control, row, 1)
+            if extra is not None:
+                fields.addWidget(extra, row, 2)
+            row += 1
+
+        self.name_edit = QLineEdit()
+        self.name_edit.setObjectName("field")
+        self.name_edit.setMaxLength(40)
+        self.name_edit.editingFinished.connect(lambda: self._edit(name=self.name_edit.text().strip() or "Mi estilo"))
+        add("Nombre", self.name_edit)
+        self.surface_box = QComboBox()
+        self.surface_box.setObjectName("field")
+        for key, label in SURFACE_NAMES.items():
+            self.surface_box.addItem(label, key)
+        self.surface_box.currentIndexChanged.connect(lambda _i: self._edit(surface=self.surface_box.currentData()))
+        add("Superficie", self.surface_box)
+        self.font_box = QComboBox()
+        self.font_box.setObjectName("field")
+        self.font_box.addItems(list(DISPLAY_FONTS))
+        self.font_box.currentIndexChanged.connect(lambda _i: self._edit(display_font=self.font_box.currentText()))
+        add("Letra de los números", self.font_box)
+        self.editor_sliders: dict[str, tuple[QSlider, QLabel, float]] = {}
+        for key, label, low, high, factor in (
+            ("panel_alpha", "Opacidad del panel", 0, 92, 100.0),
+            ("radius", "Redondeo", 0, 40, 1.0),
+            ("border_alpha", "Borde", 0, 80, 100.0),
+            ("highlight_alpha", "Brillo de arriba", 0, 50, 100.0),
+            ("dim_alpha", "Texto secundario", 45, 90, 100.0),
+        ):
+            slider = QSlider(Qt.Horizontal)
+            slider.setRange(low, high)
+            value = self._label("", "dim")
+            value.setMinimumWidth(56)
+            slider.valueChanged.connect(lambda v, k=key, f=factor: None if self._syncing else self._edit(**{k: v / f if f != 1.0 else int(v)}))
+            self.editor_sliders[key] = (slider, value, factor)
+            add(label, slider, value)
+        self.light_switch = self._switch(lambda checked: self._edit(light=checked))
+        add("Panel claro, texto oscuro", self.light_switch)
+        self.tiles_switch = self._switch(lambda checked: self._edit(tiles=checked))
+        add("Baldosas de colores", self.tiles_switch)
+        self.bold_switch = self._switch(lambda checked: self._edit(display_bold=checked))
+        add("Números en negrita", self.bold_switch)
+        actions = QHBoxLayout()
+        self.use_button = self._button("Usar este estilo", lambda: self.editing_id and app.set_style(self.editing_id), primary=True)
+        actions.addWidget(self.use_button)
+        actions.addWidget(self._button("Exportar…", self._export_style))
+        actions.addWidget(self._button("Borrar", self._delete_style))
+        actions.addStretch(1)
+        fields.addLayout(actions, row, 0, 1, 3)
+        form.addLayout(fields, 1)
+        layout.addWidget(self.editor)
+        layout.addStretch(1)
+        self.editing_id: str | None = None
+        return page
+
+    # ------------------------------------------------------------- the editor
+    def _edit(self, **changes) -> None:  # noqa: ANN003
+        if self._syncing or not self.editing_id:
+            return
+        self.lienzo.update_style(self.editing_id, **changes)
+
+    def _editing_changed(self, _index: int) -> None:
+        if self._syncing:
+            return
+        self.editing_id = self.editing_box.currentData()
+        self.sync()
+
+    def _new_style(self) -> None:
+        self.editing_id = self.lienzo.new_style()
+        self.show_page("estilos")
+        self.sync()
+        self.name_edit.setFocus()
+        self.name_edit.selectAll()
+
+    def _import_style(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Importar un estilo", "", "Estilos de Lienzo (*.json)")
+        if path:
+            imported = self.lienzo.import_style(path)
+            if imported:
+                self.editing_id = imported
+                self.sync()
+
+    def _export_style(self) -> None:
+        if not self.editing_id:
+            return
+        style = self.lienzo.style(self.editing_id)
+        suggested = f"{style.name}.lienzo-estilo.json"
+        path, _ = QFileDialog.getSaveFileName(self, "Exportar el estilo", suggested, "Estilos de Lienzo (*.json)")
+        if path:
+            self.lienzo.export_style(self.editing_id, path)
+
+    def _delete_style(self) -> None:
+        if not self.editing_id:
+            return
+        name = self.lienzo.style(self.editing_id).name
+        answer = QMessageBox.question(self, "Borrar estilo", f"¿Borrar «{name}»? Los widgets que lo usan vuelven al estilo por defecto.")
+        if answer == QMessageBox.Yes:
+            self.lienzo.delete_style(self.editing_id)
+            self.editing_id = None
+            self.sync()
+
+    def _sync_editor(self) -> None:
+        custom = self.lienzo.config.custom_styles
+        ids = [style.id for style in custom]
+        if self.editing_id not in ids:
+            self.editing_id = ids[0] if ids else None
+        self.editing_box.clear()
+        for style in custom:
+            self.editing_box.addItem(style.name, style.id)
+        self.editing_box.setVisible(bool(custom))
+        self.editor_empty.setVisible(not custom)
+        self.editor.setVisible(bool(custom))
+        if not self.editing_id:
+            return
+        self.editing_box.setCurrentIndex(ids.index(self.editing_id))
+        style = self.lienzo.style(self.editing_id)
+        self.editor_preview.set_style(style)
+        if not self.name_edit.hasFocus():
+            self.name_edit.setText(style.name)
+        self.surface_box.setCurrentIndex(list(SURFACE_NAMES).index(style.surface))
+        self.font_box.setCurrentText(display_font_name(style))
+        for key, (slider, value, factor) in self.editor_sliders.items():
+            number = getattr(style, key)
+            slider.setValue(round(number * factor))
+            value.setText(f"{number} px" if key == "radius" else f"{round(number * 100)} %")
+        self.editor_sliders["panel_alpha"][0].setEnabled(style.surface == GLASS)
+        self.light_switch.setChecked(style.light)
+        self.tiles_switch.setChecked(style.tiles)
+        self.tiles_switch.setEnabled(style.surface == SOLID)
+        self.bold_switch.setChecked(style.display_bold)
+        in_use = self.lienzo.config.style == self.editing_id
+        self.use_button.setEnabled(not in_use)
+        self.use_button.setText("En uso" if in_use else "Usar este estilo")
+
+    def _sync_cards(self) -> None:
+        styles = self.lienzo.all_styles()
+        key = tuple(style.id for style in styles)
+        if key != self._cards_key:
+            self._cards_key = key
+            for card in self.style_cards.values():
+                self.style_group.removeButton(card)
+                self.cards_grid.removeWidget(card)
+                card.deleteLater()
+            self.style_cards = {}
+            for index, style in enumerate(styles):
+                card = StyleCard(style)
+                card.clicked.connect(lambda _=False, s=style.id: self.lienzo.set_style(s))
+                self.style_group.addButton(card)
+                self.style_cards[style.id] = card
+                self.cards_grid.addWidget(card, index // CARD_COLUMNS, index % CARD_COLUMNS)
+            self._look_key = None  # the new cards need the panel's colours
+        for style in styles:
+            card = self.style_cards[style.id]
+            if card.style_ != style:
+                card.set_style(style)  # one of the user's styles was edited
+            card.setChecked(self.lienzo.config.style == style.id)
+
+    def _sync_widget_styles(self) -> None:
+        app = self.lienzo
+        widgets = [w for w in app.config.widgets if w.visible or w.kind == "portal"]
+        styles = app.all_styles()
+        key = (tuple(w.id for w in widgets), tuple((s.id, s.name) for s in styles))
+        if key != self._widget_styles_key:
+            self._widget_styles_key = key
+            while self.widget_style_rows.count():
+                item = self.widget_style_rows.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            stale = {id(label) for label in self._widget_style_labels}
+            self._labels = [(label, role) for label, role in self._labels if id(label) not in stale]
+            before = len(self._labels)
+            self.widget_style_boxes = {}
+            from ..core.layouts import NAMES
+
+            for cfg in widgets:
+                box = QComboBox()
+                box.setObjectName("field")
+                box.setMinimumWidth(200)
+                box.addItem("Como el resto", None)
+                for style in styles:
+                    box.addItem(style.name, style.id)
+                box.currentIndexChanged.connect(lambda _i, b=box, i=cfg.id: None if self._syncing else app.set_widget_style(i, b.currentData()))
+                self.widget_style_boxes[cfg.id] = box
+                name = NAMES.get(cfg.kind, cfg.kind)
+                if cfg.kind == "portal":
+                    folder = str(cfg.options.get("folder", "")).replace("\\", "/").rstrip("/").split("/")[-1]
+                    name = f"Portal: {folder}"
+                self.widget_style_rows.addWidget(self._row(name, "", box))
+            self._widget_style_labels = [label for label, _ in self._labels[before:]]
+            self._look_key = None
+        for widget_id, box in self.widget_style_boxes.items():
+            cfg = app.config.widget(widget_id)
+            own = app.widget_style(cfg) if cfg is not None else None
+            index = box.findData(own) if own else 0
+            box.setCurrentIndex(max(0, index))
 
     def _build_system(self) -> QWidget:
         app = self.lienzo
@@ -356,8 +625,9 @@ class ControlPanel(QWidget):
             self.edit_button.setText("Terminar de mover" if app.edit_mode else "Mover widgets")
             self._sync_portals()
 
-            for style_id, card in self.style_cards.items():
-                card.setChecked(config.style == style_id)
+            self._sync_cards()
+            self._sync_widget_styles()
+            self._sync_editor()
             following = config.colors_mode == COLORS_FROM_WALLPAPER
             self.wallpaper_switch.setChecked(following)
             wallpaper = app.wallpaper_palette.accent if app.wallpaper_palette else config.palette.accent
@@ -366,7 +636,7 @@ class ControlPanel(QWidget):
             for dot in self.preset_dots:
                 dot.setChecked(not following and dot.color == config.palette.accent)
 
-            style = get_style(config.style)
+            style = app.style(config.style)
             glass = style.surface == GLASS
             wish = config.opacity if config.opacity is not None else style.panel_alpha
             self.opacity_slider.setValue(round(wish * 100))
@@ -434,7 +704,7 @@ class ControlPanel(QWidget):
 
     def _status_text(self) -> str:
         visible = sum(1 for w in self.lienzo.config.widgets if w.visible)
-        return f"{visible} de {len(KINDS)} módulos en el escritorio\nEstilo: {get_style(self.lienzo.config.style).name}"
+        return f"{visible} de {len(KINDS)} módulos en el escritorio\nEstilo: {self.lienzo.style(self.lienzo.config.style).name}"
 
     # ------------------------------------------------------------------ look
     def restyle(self) -> None:
@@ -451,7 +721,7 @@ class ControlPanel(QWidget):
         track = mix(base, (255, 255, 255), 0.22)
         for switch in self._switches:
             switch.set_colors(accent, track)
-        for card in self.style_cards.values():
+        for card in (*self.style_cards.values(), self.editor_preview):
             card.set_palette(self.lienzo.config.palette, accent, text)
         for dot in (self.wallpaper_dot, *self.preset_dots):
             dot.ring = text
@@ -486,6 +756,10 @@ class ControlPanel(QWidget):
             QPushButton#secondary:hover {{ background: {css(text, 0.16)}; }}
             QLineEdit#field {{ background: {css(text, 0.08)}; color: {css(text)}; border: 1px solid {css(text, 0.14)}; border-radius: 8px; padding: 6px 10px; font-size: 13px; selection-background-color: {css(accent)}; selection-color: {css(on_accent)}; }}
             QLineEdit#field:focus {{ border-color: {css(accent)}; }}
+            QComboBox#field {{ background: {css(text, 0.08)}; color: {css(text)}; border: 1px solid {css(text, 0.14)}; border-radius: 8px; padding: 5px 10px; font-size: 13px; }}
+            QComboBox#field:focus {{ border-color: {css(accent)}; }}
+            QComboBox#field::drop-down {{ border: none; width: 22px; }}
+            QComboBox#field QAbstractItemView {{ background: {css(raised)}; color: {css(text)}; selection-background-color: {css(accent)}; selection-color: {css(on_accent)}; border: 1px solid {css(text, 0.14)}; outline: 0; }}
             QLineEdit#field:disabled {{ color: {css(text, 0.4)}; }}
             QPushButton:disabled {{ color: {css(text, 0.35)}; background: {css(text, 0.04)}; }}
             QSlider::groove:horizontal {{ height: 4px; background: {css(text, 0.16)}; border-radius: 2px; }}

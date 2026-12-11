@@ -1,3 +1,3 @@
 """Lienzo: widgets de cristal para el escritorio de Windows."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

@@ -93,11 +93,17 @@ class ItemList(QListWidget):
 class FolderView(QWidget):
     navigated = Signal(object)  # Path now shown
     status = Signal(str)
+    portal_requested = Signal(str)  # "make a portal of this folder" (offered when offer_portals is on)
 
-    def __init__(self, root: Path, parent: QWidget | None = None) -> None:
+    def __init__(self, root: Path, parent: QWidget | None = None, *, extra_roots: list[Path] | None = None,
+                 icon_size: int = 40, offer_portals: bool = False) -> None:  # fmt: skip
         super().__init__(parent)
         self.setObjectName("FolderView")
         self.root = Path(root)
+        # At the top level the content of these folders is shown too (the desktop is the
+        # user's Desktop folder plus the Public one); what is dropped in goes to ``root``.
+        self.extra_roots = [Path(p) for p in extra_roots or []]
+        self.offer_portals = offer_portals
         self.current = self.root
         self._entries: list[Entry] = []
         self._icons = QFileIconProvider()
@@ -127,6 +133,9 @@ class FolderView(QWidget):
         layout.addLayout(bar)
 
         self.items = ItemList()
+        if icon_size != 40:
+            self.items.setIconSize(QSize(icon_size, icon_size))
+            self.items.setGridSize(QSize(icon_size + 62, icon_size + 58))
         self.items.itemActivated.connect(self._activate)
         self.items.files_dropped.connect(self._receive)
         self.items.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -152,8 +161,10 @@ class FolderView(QWidget):
         self.search.blockSignals(False)
         if self._watcher.directories():
             self._watcher.removePaths(self._watcher.directories())
-        if self.current.is_dir():
-            self._watcher.addPath(str(self.current))
+        watched = [self.current, *(self.extra_roots if self.current == self.root else [])]
+        for folder in watched:
+            if folder.is_dir():
+                self._watcher.addPath(str(folder))
         self.reload()
         self.navigated.emit(self.current)
 
@@ -163,6 +174,18 @@ class FolderView(QWidget):
             error = ""
         except OSError as exc:
             self._entries, error = [], f"No se puede abrir: {exc.strerror or exc}"
+        if self.current == self.root and self.extra_roots:
+            seen = {entry.name.lower() for entry in self._entries}
+            for folder in self.extra_roots:
+                try:
+                    extra = list_folder(folder)
+                except OSError:
+                    continue
+                for entry in extra:
+                    if entry.name.lower() not in seen:
+                        seen.add(entry.name.lower())
+                        self._entries.append(entry)
+            self._entries.sort(key=lambda e: (not e.is_dir, e.name.lower()))
         inside = self.current != self.root
         self.back.setVisible(inside)
         self.where.setText(self.current.name if inside else "")
@@ -174,6 +197,9 @@ class FolderView(QWidget):
     def set_theme(self, theme: Theme) -> None:
         """Colours of the list, the search box and the texts, from the theme of the portal."""
         text, accent, dim = theme.text, theme.accent, theme.style.dim_alpha
+        if getattr(self, "_theme_key", None) == (text, accent, dim):
+            return  # re-applying a style sheet repaints every item: only when it changes
+        self._theme_key = (text, accent, dim)
         self.setStyleSheet(
             f"""
             QWidget#FolderView, QWidget#FolderView QLabel {{ background: transparent; }}
@@ -253,18 +279,22 @@ class FolderView(QWidget):
             self.status.emit(f"{len(done)} elemento{'s' if len(done) != 1 else ''} añadido{'s' if len(done) != 1 else ''}")
 
     def _menu(self, pos) -> None:
-        item = self.items.itemAt(pos)
+        self.context_menu(self.items.itemAt(pos)).exec(self.items.viewport().mapToGlobal(pos))
+
+    def context_menu(self, item: QListWidgetItem | None) -> QMenu:
         menu = QMenu(self)
         round_corners(menu)
         if item is not None:
             path = Path(item.data(PATH_ROLE))
             menu.addAction("Abrir", lambda: self._activate(item))
+            if self.offer_portals and path.is_dir():
+                menu.addAction("Crear un portal en el escritorio", lambda: self.portal_requested.emit(str(path)))
             menu.addAction("Mostrar en el Explorador", lambda: show_in_explorer(path))
             menu.addAction("Copiar ruta", lambda: QGuiApplication.clipboard().setText(str(path)))
         else:
             menu.addAction("Abrir esta carpeta en el Explorador", lambda: open_folder(self.current))
             menu.addAction("Actualizar", self.reload)
-        menu.exec(self.items.viewport().mapToGlobal(pos))
+        return menu
 
 
 def open_folder(folder: Path) -> None:

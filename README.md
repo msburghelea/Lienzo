@@ -4,16 +4,18 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 
 ![Lienzo sobre un fondo de atardecer: reloj, notas, monitor del sistema y la barra en el lugar de la de Windows](docs/lienzo.png)
 
-> Versión 0.2, en desarrollo. Es la primera pieza de un proyecto más grande: ver la [hoja de ruta](#hoja-de-ruta).
+> Versión 0.3, en desarrollo. Es la primera pieza de un proyecto más grande: ver la [hoja de ruta](#hoja-de-ruta).
 
 ## Qué hace
 
 - **Reloj y fecha**, **monitor del sistema** (procesador, memoria y disco) y **notas** que se guardan solas.
 - **Cuatro estilos** que se cambian con un clic y conservan tus colores: cristal oscuro, cristal claro, tipográfico (sin panel) y bento sólido.
+- **Un estilo distinto para cada widget**, desde el panel o con clic derecho en modo edición.
+- **Crea tu estilo.** Parte de uno y ajusta superficie, opacidad, redondeo, borde, brillo, letra de los números y más, viendo el cambio en directo. Expórtalo a un archivo para compartirlo e importa los de otros.
 - **Panel de control.** Activa o quita módulos, elige estilo y acento, y ajusta la opacidad del cristal y el redondeo con efecto inmediato.
 - **Una barra propia en lugar de la de Windows**, con todo lo que tenía: el tiempo, Inicio, búsqueda, vista de tareas, tus apps ancladas, los programas abiertos (con marca en el que estás usando), los iconos de la bandeja (Discord, Steam…), red, sonido y batería, hora y notificaciones, y minimizar todo. Con el escritorio a la vista es una píldora flotante; con un programa maximizado, una banda de lado a lado.
-- **El escritorio en mini.** Un botón de la barra abre un panel con todo lo que hay en tu escritorio.
-- **Portales de carpetas.** Una carpeta en el escritorio que se despliega con un clic: abre archivos, entra en subcarpetas, busca, arrastra archivos hacia fuera o suéltalos dentro. Se crean desde el panel de control o con clic derecho en una carpeta del escritorio en mini.
+- **Tu escritorio en una ventana.** Lienzo oculta los iconos que Windows pinta sobre el fondo y los pone en una ventana fija del escritorio: abrir con doble clic, arrastrar dentro y fuera, buscar. El botón de la pantalla de la barra la abre y la cierra. Si prefieres los iconos de siempre, un interruptor del panel los devuelve.
+- **Portales de carpetas.** Una carpeta en el escritorio que se despliega con un clic: abre archivos, entra en subcarpetas, busca, arrastra archivos hacia fuera o suéltalos dentro. Se crean desde el panel de control o con clic derecho en una carpeta de la ventana del escritorio.
 - **Colores del fondo.** Al arrancar mira tu escritorio, saca el color más vivo como acento y tiñe el cristal con el tono de las sombras. Funciona con fondos animados de Wallpaper Engine porque lee lo que se ve en pantalla, no el archivo del fondo.
 - **Legibilidad automática.** Si el fondo es muy claro, el cristal se vuelve más denso hasta que el texto se lee bien (contraste 6:1 o más).
 - **Cristal desenfocado** con esquinas redondeadas de verdad.
@@ -24,6 +26,8 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 ![Los cuatro estilos: cristal oscuro, cristal claro, tipográfico y bento](docs/estilos.png)
 
 ![Un portal abierto con el contenido de una carpeta](docs/portal.png)
+
+![El editor de estilos del panel de control](docs/crear-estilo.png)
 
 ![Modo edición](docs/modo-edicion.png)
 
@@ -123,15 +127,17 @@ src/lienzo/
     desktop_popup.py  el escritorio en mini
     tray_popup.py  los iconos de la bandeja
     folder_view.py  el interior de un portal
-    control_panel.py  el panel de control; controls.py, sus interruptores y miniaturas
+    control_panel.py  el panel de control y el editor de estilos; controls.py, sus interruptores y miniaturas
     panel.py     la ventana de cristal y el modo edición
-    widgets/     reloj, sistema, notas, la barra y los portales
+    widgets/     reloj, sistema, notas, la barra, los portales y la ventana del escritorio
   app.py       bandeja del sistema y coordinación
 ```
 
 Un **estilo** dice cómo se ve una pieza (cristal, baldosa sólida o sin panel; oscuro o claro; radio; tipografía) y una **paleta** dice qué colores dio el fondo. Juntos forman un **tema**. Tenerlos separados es lo que permite cambiar de estilo sin perder tus colores, y al revés.
 
 El panel de control no guarda nada por su cuenta: cada control llama a la aplicación y el panel se vuelve a pintar desde la configuración, así que nunca puede contradecir al menú de la bandeja. La opacidad que elijas es un mínimo: si con tu fondo el texto no se leería, Lienzo la sube y te lo dice.
+
+Los estilos que crees se guardan con los demás ajustes y pasan por las mismas comprobaciones que uno importado: cualquier valor fuera de rango se corrige, así que un archivo de estilo nunca puede dejar el escritorio ilegible ni romper la configuración.
 
 Cada estilo adapta la paleta a su manera: el cristal claro oscurece el acento hasta que se lee sobre blanco, el bento reparte baldosas de distinto color entre los widgets, y el tipográfico mira qué hay justo detrás de cada widget para poner un velo solo donde el fondo no deja leer.
 
@@ -143,7 +149,7 @@ La tipografía de los números es [Space Grotesk](https://github.com/floriankars
 pytest
 ```
 
-252 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja y los portales. Las pruebas nunca tocan tu escritorio real.
+266 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja y los portales. Las pruebas nunca tocan tu escritorio real.
 
 Para ver cómo quedaría con un fondo concreto sin abrir nada:
 
@@ -155,7 +161,7 @@ python scripts/preview.py mi-fondo.jpg resultado.png
 
 - [x] **0.1** Motor de widgets, estilo cristal, colores del fondo, reloj, sistema, notas y la barra que sustituye a la de Windows
 - [x] **0.2** Estilos tipográfico, bento y cristal claro; panel de control; barra completa (bandeja, tiempo, búsqueda); portales de carpetas
-- [ ] **0.3** Estilo distinto por widget y «crea tu estilo»
+- [x] **0.3** Estilo distinto por widget, «crea tu estilo» (exportar e importar) y la ventana del escritorio
 - [ ] **0.4** Más widgets: tiempo, calendario, portapapeles, búsqueda rápida…
 - [ ] **0.5** Vista previa de carpetas con Ctrl + clic
 - [ ] **1.0** Ejecutable `.exe` e instalación sin Python

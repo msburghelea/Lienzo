@@ -218,7 +218,7 @@ def test_hidden_widgets_stay_hidden_on_the_next_start(make):
     next(w for w in widgets if w.kind == SYSTEM).visible = False
     lienzo = make(Config(widgets=widgets))
     assert not lienzo.first_run
-    assert SYSTEM not in lienzo.widgets and len(lienzo.widgets) == 3
+    assert SYSTEM not in lienzo.widgets and len(lienzo.widgets) == len(KINDS) - 1
     assert not lienzo._widget_actions[SYSTEM].isChecked()
 
 

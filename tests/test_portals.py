@@ -258,7 +258,9 @@ def test_app_adds_moves_and_removes_portals(make, make_files):
     first = lienzo.add_portal(str(root))
     second = lienzo.add_portal(str(root))
     assert isinstance(first, PortalWidget) and first.cfg.id == "portal-1" and second.cfg.id == "portal-2"
-    assert (first.x(), first.y()) == portal_spot(0, AREA) and second.y() > first.y()
+    desktop = lienzo.widgets["escritorio"]
+    assert (first.x(), first.y()) == (desktop.x() + desktop.width() + 20, 32)  # beside the desktop window
+    assert second.x() == first.x() and second.y() > first.y()
     lienzo.save_now()
     assert [w["kind"] for w in lienzo.saved[-1]["widgets"]].count(PORTAL) == 2
 

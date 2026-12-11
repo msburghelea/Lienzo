@@ -332,7 +332,7 @@ def test_app_replaces_the_windows_desktop_while_it_runs(make, desktop):
     assert desk.grabs == [False]  # icons were hidden *before* the screenshot for the blur
     assert not desktop.visible[desktop.VIEW]
     assert lienzo._icons_action.isChecked()
-    assert lienzo.layer.count == 4
+    assert lienzo.layer.count == len(lienzo.widgets)
     lienzo.shutdown()
     assert desktop.visible[desktop.VIEW]  # closing Lienzo gives the old desktop back
 

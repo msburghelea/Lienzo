@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .palette import Palette
-from .style import DEFAULT_STYLE, STYLES
+from .style import CUSTOM_PREFIX, DEFAULT_STYLE, STYLES, Style, style_from_dict, style_to_dict
 
 VERSION = 1
 COLORS_FROM_WALLPAPER = "fondo"
@@ -82,7 +82,14 @@ class Config:
     tray_icons: bool = True  # the notification area icons in Lienzo's bar (while it replaces the Windows one)
     weather: bool = True  # the weather at the left of the bar
     weather_city: str = ""  # "" = worked out from the internet connection
+    custom_styles: list[Style] = field(default_factory=list)  # the styles the user made
     widgets: list[WidgetConfig] = field(default_factory=list)
+
+    def custom(self) -> dict[str, Style]:
+        return {style.id: style for style in self.custom_styles}
+
+    def style_exists(self, style_id: str) -> bool:
+        return style_id in STYLES or style_id in self.custom()
 
     def widget(self, widget_id: str) -> WidgetConfig | None:
         return next((w for w in self.widgets if w.id == widget_id), None)
@@ -100,6 +107,7 @@ class Config:
             "tray_icons": self.tray_icons,
             "weather": self.weather,
             "weather_city": self.weather_city,
+            "custom_styles": [style_to_dict(style) for style in self.custom_styles],
             "widgets": [w.to_dict() for w in self.widgets],
         }
 
@@ -111,6 +119,13 @@ class Config:
         mode = colors.get("mode")
         backdrop = data.get("backdrop")
         style = data.get("style")
+        custom: list[Style] = []
+        raw_styles = data.get("custom_styles")
+        for raw in raw_styles if isinstance(raw_styles, list) else []:
+            made = style_from_dict(raw)
+            if made is not None and made.id.startswith(CUSTOM_PREFIX) and all(made.id != c.id for c in custom):
+                custom.append(made)
+        known_styles = set(STYLES) | {c.id for c in custom}
         widgets: list[WidgetConfig] = []
         seen: set[str] = set()
         raw_widgets = data.get("widgets")
@@ -120,7 +135,7 @@ class Config:
                 seen.add(widget.id)
                 widgets.append(widget)
         return cls(
-            style=style if style in STYLES else DEFAULT_STYLE,
+            style=style if style in known_styles else DEFAULT_STYLE,
             colors_mode=mode if mode in (COLORS_FROM_WALLPAPER, COLORS_MANUAL) else COLORS_FROM_WALLPAPER,
             palette=Palette.from_dict(colors),
             backdrop=backdrop if backdrop in (BACKDROP_BLUR, BACKDROP_TINT) else BACKDROP_BLUR,
@@ -131,6 +146,7 @@ class Config:
             tray_icons=data.get("tray_icons") is not False,
             weather=data.get("weather") is not False,
             weather_city=str(data["weather_city"])[:80] if isinstance(data.get("weather_city"), str) else "",
+            custom_styles=custom,
             widgets=widgets,
         )
 

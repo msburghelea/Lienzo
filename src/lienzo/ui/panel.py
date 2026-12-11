@@ -29,6 +29,7 @@ class WidgetWindow(QWidget):
     z_frozen = False  # set by DesktopLayer while Windows is showing the desktop
     moved = Signal()  # the user dropped it somewhere else (cfg.x / cfg.y already updated)
     hide_requested = Signal(object)
+    style_menu_requested = Signal(QPoint)  # right click in edit mode: the style of this widget
     message = Signal(str)
 
     def __init__(self, cfg: WidgetConfig, theme: Theme, backdrop: Backdrop | None = None, area: Rect | None = None) -> None:
@@ -157,7 +158,7 @@ class _EditOverlay(QWidget):
         self._dragging = False
         self.setCursor(Qt.SizeAllCursor)
         self.setMouseTracking(True)
-        self.setToolTip("Arrastra para mover")
+        self.setToolTip("Arrastra para mover · clic derecho: su estilo")
 
     def _close_rect(self) -> QRect:
         return QRect(self.width() - CLOSE_SIZE - 10, 10, CLOSE_SIZE, CLOSE_SIZE)
@@ -180,6 +181,9 @@ class _EditOverlay(QWidget):
         window = self._window
         x, y = keep_inside(self._origin.x() + delta.x(), self._origin.y() + delta.y(), window.width(), window.height(), window.area())
         window.move(x, y)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        self._window.style_menu_requested.emit(event.globalPos())
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() != Qt.LeftButton or self._press is None:

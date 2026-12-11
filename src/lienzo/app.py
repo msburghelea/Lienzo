@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -29,11 +30,26 @@ from .core.config import (
 )
 from .core.desktop import make_desktop
 from .core.geometry import Rect, keep_inside
-from .core.layouts import CLOCK, DOCK, KINDS, NAMES, NOTES, PORTAL, SYSTEM, default_layout, ensure_all_kinds, portal_spot
+from .core.layouts import CLOCK, DESKTOP, DOCK, KINDS, NAMES, NOTES, PORTAL, SYSTEM, default_layout, ensure_all_kinds, portal_spot
 from .core.palette import extract_palette
 from .core.paths import special_folder
 from .core.shortcuts import launch
-from .core.style import BARE, GLASS, STYLES, Theme, get_style, resolve
+from .core.style import (
+    BARE,
+    CUSTOM_PREFIX,
+    DEFAULT_STYLE,
+    FILE_FORMAT,
+    GLASS,
+    STYLES,
+    Style,
+    Theme,
+    derive_style,
+    edit_style,
+    get_style,
+    resolve,
+    style_from_dict,
+    style_to_dict,
+)
 from .core.tray_win32 import make_tray_host
 from .core.windows import coverage, visible_window_rects
 from .ui import fonts
@@ -43,6 +59,7 @@ from .ui.weather_service import WeatherService
 from .ui.menu import round_corners, stylesheet
 from .ui.panel import WidgetWindow
 from .ui.widgets.clock import ClockWidget
+from .ui.widgets.desktop_window import DesktopWindow
 from .ui.widgets.dock import DockWidget
 from .ui.widgets.notes import NotesWidget
 from .ui.widgets.portal import PortalWidget
@@ -53,6 +70,7 @@ log = logging.getLogger("lienzo")
 INSTANCE_KEY = "lienzo-single-instance"
 FACTORIES: dict[str, type[WidgetWindow]] = {
     CLOCK: ClockWidget, SYSTEM: SystemWidget, NOTES: NotesWidget, DOCK: DockWidget, PORTAL: PortalWidget,
+    DESKTOP: DesktopWindow,
 }  # fmt: skip
 
 CLEAN_LIMIT = 0.03  # up to 3 % of the desktop hidden by windows still counts as "clean"
@@ -304,10 +322,27 @@ class Lienzo(QObject):
             self.notify(f"No se ha podido abrir la carpeta Escritorio: {exc.strerror or exc}")
 
     # ------------------------------------------------------- colours and glass
-    def _resolve_theme(self) -> Theme:
-        style = get_style(self.config.style)
+    def style(self, style_id: str) -> Style:
+        """A built-in style or one of the user's."""
+        return get_style(style_id, self.config.custom())
+
+    def all_styles(self) -> list[Style]:
+        return [*STYLES.values(), *self.config.custom_styles]
+
+    def _resolve_style(self, style: Style) -> Theme:
         blurred = self.config.backdrop == BACKDROP_BLUR and self.backdrop is not None and style.surface == GLASS
         return resolve(style, self.config.palette, blurred=blurred, opacity=self.config.opacity, radius=self.config.radius)
+
+    def _resolve_theme(self) -> Theme:
+        self._style_themes: dict[str, Theme] = {}
+        return self._resolve_style(self.style(self.config.style))
+
+    def widget_style(self, cfg: WidgetConfig) -> str | None:
+        """The style a widget has of its own, if any (``None`` = like the rest)."""
+        chosen = cfg.options.get("style")
+        if isinstance(chosen, str) and chosen != self.config.style and self.config.style_exists(chosen):
+            return chosen
+        return None
 
     def _apply_theme(self) -> None:
         self.theme = self._resolve_theme()
@@ -319,8 +354,16 @@ class Lienzo(QObject):
         self._sync_panel()
 
     def _theme_for(self, widget: WidgetWindow) -> Theme:
-        """The theme of one widget: its tile in tiled styles, its own veil in styles without panel."""
-        theme = self.theme.for_kind(widget.kind)
+        """The theme of one widget: its own style if it has one, its tile, its veil."""
+        own = self.widget_style(widget.cfg)
+        base = self.theme
+        if own is not None:
+            cache = getattr(self, "_style_themes", {})
+            if own not in cache:
+                cache[own] = self._resolve_style(self.style(own))
+                self._style_themes = cache
+            base = cache[own]
+        theme = base.for_kind(widget.kind)
         if theme.style.surface == BARE and self.backdrop is not None:
             behind = self.backdrop.extreme(widget.geometry(), brightest=not theme.style.light)
             if behind is not None:
@@ -422,10 +465,108 @@ class Lienzo(QObject):
             self.set_accent((chosen.red(), chosen.green(), chosen.blue()))
 
     def set_style(self, style_id: str) -> None:
-        self.config.style = style_id if style_id in STYLES else self.config.style
+        self.config.style = style_id if self.config.style_exists(style_id) else self.config.style
         self._sync_menu()
         self._apply_theme()
         self.save()
+
+    def set_widget_style(self, widget_id: str, style_id: str | None) -> None:
+        """Give one widget a style of its own (``None``: like the rest)."""
+        cfg = self.config.widget(widget_id)
+        if cfg is None:
+            return
+        if style_id and self.config.style_exists(style_id):
+            cfg.options["style"] = style_id
+        else:
+            cfg.options.pop("style", None)
+        widget = self.widgets.get(widget_id)
+        if widget is not None:
+            widget.set_theme(self._theme_for(widget), self.backdrop)
+        self._sync_panel()
+        self.save()
+
+    # ------------------------------------------------------------ own styles
+    def _free_style_id(self) -> str:
+        taken = {style.id for style in self.config.custom_styles}
+        number = 1
+        while f"{CUSTOM_PREFIX}{number}" in taken:
+            number += 1
+        return f"{CUSTOM_PREFIX}{number}"
+
+    def new_style(self, base_id: str | None = None, name: str | None = None) -> str:
+        """A new style of the user's, starting from ``base_id`` (the one in use by default)."""
+        style_id = self._free_style_id()
+        names = {style.name for style in self.all_styles()}
+        if not name:
+            number = len(self.config.custom_styles) + 1
+            while f"Mi estilo {number}" in names:
+                number += 1
+            name = f"Mi estilo {number}"
+        self.config.custom_styles.append(derive_style(self.style(base_id or self.config.style), style_id, name))
+        self._sync_menu()
+        self.save()
+        return style_id
+
+    def update_style(self, style_id: str, **changes) -> None:
+        """Change fields of one of the user's styles; whatever uses it is repainted at once."""
+        for index, style in enumerate(self.config.custom_styles):
+            if style.id == style_id:
+                self.config.custom_styles[index] = edit_style(style, **changes)
+                break
+        else:
+            return
+        self._apply_theme()
+        self._sync_menu()
+        self.save()
+
+    def delete_style(self, style_id: str) -> None:
+        if style_id not in self.config.custom():
+            return
+        self.config.custom_styles = [s for s in self.config.custom_styles if s.id != style_id]
+        if self.config.style == style_id:
+            self.config.style = DEFAULT_STYLE
+        for cfg in self.config.widgets:
+            if cfg.options.get("style") == style_id:
+                cfg.options.pop("style", None)
+        self._apply_theme()
+        self._sync_menu()
+        self.save()
+
+    def export_style(self, style_id: str, path: str) -> bool:
+        style = self.config.custom().get(style_id) or STYLES.get(style_id)
+        if style is None:
+            return False
+        data = {"formato": FILE_FORMAT, "version": 1, **style_to_dict(style)}
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2, ensure_ascii=False)
+        except OSError as exc:
+            self.notify(f"No se ha podido guardar el estilo: {exc.strerror or exc}")
+            return False
+        return True
+
+    def import_style(self, path: str) -> str | None:
+        """Add a style from a file someone shared. Returns its id, or ``None`` if the file is not one."""
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError) as exc:
+            self.notify(f"No se ha podido leer el estilo: {exc}")
+            return None
+        if not isinstance(data, dict) or data.get("formato") != FILE_FORMAT:
+            self.notify("Ese archivo no es un estilo de Lienzo.")
+            return None
+        style = style_from_dict(data, style_id=self._free_style_id())
+        if style is None:
+            self.notify("El estilo no tiene nombre o está dañado.")
+            return None
+        names = {s.name for s in self.all_styles()}
+        if style.name in names:
+            style = edit_style(style, name=f"{style.name} (importado)")
+        self.config.custom_styles.append(style)
+        self._sync_menu()
+        self.save()
+        return style.id
 
     def set_backdrop(self, mode: str) -> None:
         self.config.backdrop = mode if mode in (BACKDROP_BLUR, BACKDROP_TINT) else BACKDROP_BLUR
@@ -438,10 +579,11 @@ class Lienzo(QObject):
         factory = FACTORIES.get(cfg.kind)
         if factory is None or cfg.id in self.widgets:
             return None
-        widget = factory(cfg, self.theme.for_kind(cfg.kind), self.backdrop, self._area)
+        widget = factory(cfg, self.theme.for_kind(cfg.kind), self.backdrop, self._area)  # its own style comes below
         widget.moved.connect(self.save)
         widget.moved.connect(lambda w=widget: w.set_theme(self._theme_for(w), self.backdrop))  # what is behind it changed
         widget.hide_requested.connect(lambda w: self.set_widget_visible(w.cfg.id, False))
+        widget.style_menu_requested.connect(lambda position, w=widget: self._show_widget_menu(w.cfg.id, position))
         widget.message.connect(self.notify)
         widget.set_edit_mode(self.edit_mode)
         self._bring_on_screen(widget)
@@ -452,7 +594,10 @@ class Lienzo(QObject):
             widget.set_desktop(self.layer.api)
             widget.menu_requested.connect(self._show_menu_at)
             widget.portal_requested.connect(self.add_portal)
+            widget.desktop_handler = self.toggle_desktop_window
             self._place_bar()
+        if isinstance(widget, DesktopWindow):
+            widget.portal_requested.connect(self.add_portal)
         if isinstance(widget, PortalWidget):
             widget.remove_requested.connect(lambda w: self.remove_portal(w.cfg.id))
         widget.set_theme(self._theme_for(widget), self.backdrop)  # now that it is in its place
@@ -471,6 +616,26 @@ class Lienzo(QObject):
             widget.move(x, y)
             widget.cfg.x, widget.cfg.y = x, y
 
+    # ---------------------------------------------------------------- desktop
+    def toggle_desktop_window(self) -> None:
+        """The desktop button of the bar: show or hide the desktop window.
+
+        With a program covering the screen, the button first shows the desktop
+        (as Win + D does); the window is part of it.
+        """
+        dock = self.widgets.get(DOCK)
+        cfg = self.config.widget(DESKTOP)
+        if cfg is None:
+            if isinstance(dock, DockWidget):
+                dock.toggle_desktop_popup()
+            return
+        if isinstance(dock, DockWidget) and dock.band:
+            if not cfg.visible:
+                self.set_widget_visible(DESKTOP, True)
+            self.layer.api.press_keys(0x5B, 0x44)  # Win + D
+            return
+        self.set_widget_visible(DESKTOP, not cfg.visible)
+
     # ---------------------------------------------------------------- portals
     def portals(self) -> list[WidgetConfig]:
         return [w for w in self.config.widgets if w.kind == PORTAL]
@@ -483,7 +648,11 @@ class Lienzo(QObject):
         number = 1
         while f"portal-{number}" in taken:
             number += 1
-        x, y = portal_spot(len(self.portals()), self.area())
+        desktop = self.widgets.get(DESKTOP)
+        start_x = None
+        if desktop is not None and desktop.isVisible() and desktop.x() < self.area()[0] + self.area()[2] // 3:
+            start_x = desktop.x() + desktop.width() + 20  # beside the desktop window, not under it
+        x, y = portal_spot(len(self.portals()), self.area(), start_x)
         cfg = WidgetConfig(id=f"portal-{number}", kind=PORTAL, x=x, y=y, options={"folder": str(folder)})
         self.config.widgets.append(cfg)
         widget = self._create(cfg)
@@ -581,16 +750,10 @@ class Lienzo(QObject):
         widgets.addAction("Nuevo portal de carpeta…", self.choose_new_portal)
         widgets.addAction("Recolocar todo", self.reset_layout)
 
-        styles = menu.addMenu("Estilo")
-        round_corners(styles)
-        style_group = QActionGroup(styles)
+        self._styles_menu = menu.addMenu("Estilo")
+        round_corners(self._styles_menu)
         self._style_actions: dict[str, QAction] = {}
-        for style in STYLES.values():
-            action = QAction(style.name, styles, checkable=True)
-            action.triggered.connect(lambda _=False, s=style.id: self.set_style(s))
-            style_group.addAction(action)
-            styles.addAction(action)
-            self._style_actions[style.id] = action
+        self._style_menu_key: tuple = ()
 
         colors = menu.addMenu("Colores")
         round_corners(colors)
@@ -637,6 +800,7 @@ class Lienzo(QObject):
             cfg = self.config.widget(kind)
             action.setChecked(bool(cfg and cfg.visible))
         self._wallpaper_action.setChecked(self.config.colors_mode == COLORS_FROM_WALLPAPER)
+        self._rebuild_style_menu()
         for style_id, action in self._style_actions.items():
             action.setChecked(self.config.style == style_id)
         self._icons_action.setChecked(self.config.hide_icons)
@@ -644,6 +808,52 @@ class Lienzo(QObject):
         for mode, action in self._backdrop_actions.items():
             action.setChecked(self.config.backdrop == mode)
         self._sync_panel()
+
+    def _rebuild_style_menu(self) -> None:
+        """The tray's style list, including the user's own styles (rebuilt only when they change)."""
+        key = tuple((style.id, style.name) for style in self.all_styles())
+        if key == self._style_menu_key:
+            return
+        self._style_menu_key = key
+        self._styles_menu.clear()
+        group = QActionGroup(self._styles_menu)
+        self._style_actions = {}
+        for index, style in enumerate(self.all_styles()):
+            if index == len(STYLES) and self.config.custom_styles:
+                self._styles_menu.addSeparator()
+            action = QAction(style.name, self._styles_menu, checkable=True)
+            action.triggered.connect(lambda _=False, s=style.id: self.set_style(s))
+            group.addAction(action)
+            self._styles_menu.addAction(action)
+            self._style_actions[style.id] = action
+        self._styles_menu.addSeparator()
+        self._styles_menu.addAction("Crear tu estilo…", lambda: self.open_panel("estilos"))
+
+    def widget_style_menu(self, widget_id: str) -> QMenu:
+        """What right click shows on a widget in edit mode: its own style."""
+        menu = QMenu()
+        round_corners(menu)
+        cfg = self.config.widget(widget_id)
+        current = self.widget_style(cfg) if cfg is not None else None
+        title = menu.addAction(f"Estilo de: {NAMES.get(cfg.kind, cfg.kind) if cfg else ''}")
+        title.setEnabled(False)
+        group = QActionGroup(menu)
+        same = QAction("Como el resto", menu, checkable=True, checked=current is None)
+        same.triggered.connect(lambda: self.set_widget_style(widget_id, None))
+        group.addAction(same)
+        menu.addAction(same)
+        menu.addSeparator()
+        for style in self.all_styles():
+            action = QAction(style.name, menu, checkable=True, checked=current == style.id)
+            action.triggered.connect(lambda _=False, s=style.id: self.set_widget_style(widget_id, s))
+            group.addAction(action)
+            menu.addAction(action)
+        return menu
+
+    def _show_widget_menu(self, widget_id: str, position) -> None:  # noqa: ANN001
+        menu = self.widget_style_menu(widget_id)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(position)
 
     def _sync_panel(self) -> None:
         if getattr(self, "panel", None) is not None and self.panel.isVisible():

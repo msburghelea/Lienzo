@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -35,6 +36,7 @@ class DemoTray:
 
 TASKBAR = 48
 DEMO_DOCK = ["Brave.lnk", "Discord.lnk", "Steam.lnk", "League of Legends.lnk", "Blender.lnk", "Wallpaper Engine.url", "Alpine"]
+DEMO_DESKTOP = ["Alpine", "Alpine-diseños", "Fotos", "presupuesto.pdf", "logo.png", "notas.txt", "web.html", "contrato.docx"]
 DEMO_NOTE = "Subir Lienzo 0.1 a GitHub\nGrabar el vídeo para LinkedIn\nRepasar COBOL: PERFORM y PIC"
 
 
@@ -75,6 +77,14 @@ def render(wallpaper: Path, output: Path, *, edit: bool = False, tint: bool = Fa
         window_rects=lambda: [],
         tray=False,
     )
+    desktop = lienzo.widgets.get("escritorio")
+    if desktop is not None:  # an invented desktop, not the files of whoever runs this
+        demo = Path(tempfile.mkdtemp(prefix="lienzo-escritorio-"))
+        for name in DEMO_DESKTOP:
+            (demo / name).mkdir() if "." not in name else (demo / name).write_text("x", encoding="utf-8")
+        desktop.cfg.options["folder"] = str(demo)
+        desktop.view.extra_roots = []
+        desktop.view.set_root(demo)
     dock = lienzo.widgets["dock"]
     dock.cfg.options["items"] = list(DEMO_DOCK)
     dock._rebuild()

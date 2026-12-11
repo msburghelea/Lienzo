@@ -404,13 +404,14 @@ class DockWidget(WidgetWindow):
         self._foreground = 0
         self._popup: DesktopPopup | None = None
         self.tray_host = None  # the notification area (set by the app on Windows)
+        self.desktop_handler = None  # what the desktop button does when the app has a desktop window
         self._tray_popup: TrayPopup | None = None
         self.weather: Weather | None = None
         self._floating_centre: int | None = None  # where the floating dock was while it acts as taskbar
 
         theme, metrics = self.theme, self.metrics
         self.start_button = GlyphButton(START, theme, metrics, "Inicio")
-        self.desktop_button = GlyphButton(DESKTOP, theme, metrics, "Escritorio")
+        self.desktop_button = GlyphButton(DESKTOP, theme, metrics, "Tu escritorio")
         self.weather_button = TextButton(theme, metrics, "El tiempo", "nubes")
         self.search_button = TextButton(theme, metrics, "Buscar en el equipo y en la web", SEARCH, pill=True)
         self.search_button.set_lines("Buscar")
@@ -425,7 +426,7 @@ class DockWidget(WidgetWindow):
         self.hint.setContentsMargins(10, 0, 14, 0)
 
         self.start_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN))
-        self.desktop_button.clicked.connect(self.toggle_desktop_popup)
+        self.desktop_button.clicked.connect(self._desktop_clicked)
         self.weather_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_W))  # the Windows widgets board
         self.search_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_S))
         self.task_view_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_TAB))
@@ -775,6 +776,12 @@ class DockWidget(WidgetWindow):
         # The bar never takes the focus, and Windows only lets the program in use notice clicks
         # outside a menu: without this the menu would stay open until an option is chosen.
         menu.activateWindow()
+
+    def _desktop_clicked(self) -> None:
+        if self.desktop_handler is not None:
+            self.desktop_handler()
+        else:
+            self.toggle_desktop_popup()
 
     def toggle_desktop_popup(self) -> None:
         if self._popup is None:

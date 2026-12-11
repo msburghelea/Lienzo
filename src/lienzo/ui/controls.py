@@ -108,16 +108,22 @@ class StyleCard(QAbstractButton):
 
     WIDTH, HEIGHT = 136, 118
 
-    def __init__(self, style: Style) -> None:
+    def __init__(self, style: Style, scale: float = 1.0) -> None:
         super().__init__()
         self.style_ = style
+        self.scale = scale
         self.palette_ = Palette()
         self.accent: RGB = (242, 197, 110)
         self.text_color: RGB = (240, 240, 240)
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(self.WIDTH, self.HEIGHT)
+        self.setFixedSize(round(self.WIDTH * scale), round(self.HEIGHT * scale))
         self.setToolTip(style.name)
+
+    def set_style(self, style: Style) -> None:
+        self.style_ = style
+        self.setToolTip(style.name)
+        self.update()
 
     def set_palette(self, palette: Palette, accent: RGB, text: RGB) -> None:
         self.palette_, self.accent, self.text_color = palette, accent, text
@@ -126,7 +132,8 @@ class StyleCard(QAbstractButton):
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        preview = QRectF(2, 2, self.width() - 4, 84)
+        painter.scale(self.scale, self.scale)  # drawn at the normal size, then enlarged
+        preview = QRectF(2, 2, self.WIDTH - 4, 84)
         clip = QPainterPath()
         clip.addRoundedRect(preview, 12, 12)
         painter.setClipPath(clip)
@@ -179,7 +186,7 @@ class StyleCard(QAbstractButton):
 
         painter.setPen(qcolor(self.text_color, 1.0 if self.isChecked() else 0.75))
         painter.setFont(fonts.make(theme.style.ui_fonts, 12, QFont.DemiBold if self.isChecked() else QFont.Normal))
-        painter.drawText(QRectF(0, 90, self.width(), 26), Qt.AlignCenter, self.style_.name)
+        painter.drawText(QRectF(0, 90, self.WIDTH, 26), Qt.AlignCenter, painter.fontMetrics().elidedText(self.style_.name, Qt.ElideRight, self.WIDTH - 6))
 
     def enterEvent(self, event) -> None:  # noqa: N802
         self.update()
