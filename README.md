@@ -4,7 +4,7 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 
 ![Lienzo sobre un fondo de atardecer: reloj, notas, monitor del sistema y la barra en el lugar de la de Windows](docs/lienzo.png)
 
-> Versión 0.3, en desarrollo. Es la primera pieza de un proyecto más grande: ver la [hoja de ruta](#hoja-de-ruta).
+> **Versión 1.0.** [Descarga `Lienzo.exe`](https://github.com/msburghelea/Lienzo/releases/latest): un solo archivo, sin instalar Python.
 
 ## Qué hace
 
@@ -15,6 +15,9 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 - **Panel de control.** Activa o quita módulos, elige estilo y acento, y ajusta la opacidad del cristal y el redondeo con efecto inmediato.
 - **Una barra propia en lugar de la de Windows**, con todo lo que tenía: el tiempo, Inicio, búsqueda, vista de tareas, tus apps ancladas, los programas abiertos (con marca en el que estás usando), los iconos de la bandeja (Discord, Steam…), red, sonido y batería, hora y notificaciones, y minimizar todo. Con el escritorio a la vista es una píldora flotante; con un programa maximizado, una banda de lado a lado.
 - **Tu escritorio en una ventana.** Lienzo oculta los iconos que Windows pinta sobre el fondo y los pone en una ventana fija del escritorio: abrir con doble clic, arrastrar dentro y fuera, buscar. El botón de la pantalla de la barra la abre y la cierra. Si prefieres los iconos de siempre, un interruptor del panel los devuelve.
+- **Catálogo de widgets** que activas cuando quieras: calendario del mes, previsión de cinco días, temporizador pomodoro, historial del portapapeles, velocidad de la red con gráfica y espacio libre de los discos. Aparecen en un hueco libre sin tapar a los demás.
+- **Búsqueda rápida con Alt + Espacio.** Una caja en el centro de la pantalla que encuentra programas del menú Inicio (también por iniciales: «ll» da League of Legends), carpetas y archivos del escritorio, hace cuentas (`7,5*3`, `2^10`) y, si no hay nada, busca en la web.
+- **Vista previa de carpetas con Ctrl + clic.** Sobre una carpeta del Explorador, del escritorio de Windows o de las ventanas de Lienzo, abre una ventanita de cristal con lo que hay dentro, sin abrir nada. Dentro puedes entrar en subcarpetas, abrir archivos y arrastrarlos. El gesto se cambia en el panel: Ctrl + clic, Alt + clic o clic con la rueda.
 - **Portales de carpetas.** Una carpeta en el escritorio que se despliega con un clic: abre archivos, entra en subcarpetas, busca, arrastra archivos hacia fuera o suéltalos dentro. Se crean desde el panel de control o con clic derecho en una carpeta de la ventana del escritorio.
 - **Colores del fondo.** Al arrancar mira tu escritorio, saca el color más vivo como acento y tiñe el cristal con el tono de las sombras. Funciona con fondos animados de Wallpaper Engine porque lee lo que se ve en pantalla, no el archivo del fondo.
 - **Legibilidad automática.** Si el fondo es muy claro, el cristal se vuelve más denso hasta que el texto se lee bien (contraste 6:1 o más).
@@ -25,6 +28,12 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 
 ![Los cuatro estilos: cristal oscuro, cristal claro, tipográfico y bento](docs/estilos.png)
 
+![El catálogo: pomodoro, discos, red, previsión, calendario y portapapeles](docs/catalogo.png)
+
+![La búsqueda rápida](docs/busqueda.png)
+
+![La vista previa de una carpeta](docs/vista-previa.png)
+
 ![Un portal abierto con el contenido de una carpeta](docs/portal.png)
 
 ![El editor de estilos del panel de control](docs/crear-estilo.png)
@@ -33,18 +42,21 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 
 ## Instalar y abrir
 
-Hace falta Windows 10 u 11 y [Python 3.10 o posterior](https://www.python.org/downloads/).
+Hace falta Windows 10 u 11.
+
+**Con el ejecutable.** Descarga `Lienzo.exe` de la [última versión](https://github.com/msburghelea/Lienzo/releases/latest), guárdalo donde quieras (por ejemplo en `Documentos\Lienzo`) y ábrelo. No instala nada ni necesita permisos de administrador. La primera vez, Windows SmartScreen puede avisar de que el programa no es conocido: «Más información» → «Ejecutar de todas formas». Junto al archivo está su huella SHA-256 por si quieres comprobarlo.
+
+**Desde el código**, con [Python 3.10 o posterior](https://www.python.org/downloads/):
 
 ```powershell
 git clone https://github.com/msburghelea/Lienzo.git
 cd Lienzo
 python -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[dev]"
-pythonw -m lienzo
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\pythonw -m lienzo
 ```
 
-`pythonw` lo abre sin dejar una consola ocupada. Aparece un icono en la bandeja: **clic** abre el panel de control y **clic derecho** el menú rápido.
+`pythonw` lo abre sin dejar una consola ocupada. En los dos casos aparece un icono en la bandeja: **clic** abre el panel de control y **clic derecho** el menú rápido.
 
 ![Panel de control](docs/panel.png)
 
@@ -52,14 +64,16 @@ En el menú rápido:
 
 | En el menú | Para qué |
 | --- | --- |
+| Panel de control | Módulos, estilos, crear tu estilo, la barra y el sistema |
+| Búsqueda rápida | Lo mismo que Alt + Espacio |
 | Modo edición | Mover los widgets o quitarlos |
-| Widgets | Mostrar u ocultar cada uno y recolocar todo |
-| Estilo | Cristal oscuro, cristal claro, tipográfico o bento |
+| Widgets | Mostrar u ocultar cada uno, el catálogo, nuevos portales y recolocar todo |
+| Estilo | Cristal oscuro, cristal claro, tipográfico, bento o los tuyos |
 | Colores | Seguir al fondo, volver a mirarlo o elegir tu acento |
 | Cristal | Desenfocado o liso |
 | Sustituir la barra de Windows | Usar la barra de Lienzo, o volver a la de Windows y dejar el dock flotante |
 | Ocultar los iconos de Windows | Dejar solo Lienzo en el escritorio, o recuperar los iconos |
-| Abrir la carpeta Escritorio | Llegar a tus archivos del escritorio con los iconos ocultos |
+| Abrir la carpeta Escritorio | Llegar a tus archivos del escritorio desde el Explorador |
 | Iniciar con Windows | Arrancar solo al encender el PC |
 
 ### La barra
@@ -78,7 +92,7 @@ En el menú rápido:
 
 La primera vez se llena con los accesos directos de tu escritorio.
 
-Si Lienzo se cierra de golpe, un segundo proceso mínimo (el «guardián») devuelve la barra y los iconos de Windows. Si aun así te quedaras sin ellos: `python -m lienzo --restaurar`.
+Si Lienzo se cierra de golpe, un segundo proceso mínimo (el «guardián») devuelve la barra y los iconos de Windows. Si aun así te quedaras sin ellos: `Lienzo.exe --restaurar` (o `python -m lienzo --restaurar` desde el código).
 
 ## Cómo saca los colores
 
@@ -119,6 +133,10 @@ src/lienzo/
     tray.py      el protocolo de la bandeja: mensajes, iconos, clics
     tray_win32.py  la ventana Shell_TrayWnd de Lienzo
     weather.py   el tiempo de Open-Meteo
+    catalog.py   calendario, pomodoro, portapapeles, red y discos, sin interfaz
+    search.py    índice de programas, orden de resultados y calculadora
+    peek.py      la vista previa: qué gesto, qué carpeta, dónde se abre
+    peek_win32.py  el gancho del ratón y la carpeta bajo el cursor (UI Automation y el Shell)
     listing.py   el contenido de una carpeta: orden, búsqueda, soltar archivos
     guardian.py  proceso que devuelve la barra y los iconos de Windows si Lienzo muere
   ui/
@@ -126,11 +144,16 @@ src/lienzo/
     desktop_layer.py  mantiene los widgets en el escritorio; oculta iconos y barra de Windows
     desktop_popup.py  el escritorio en mini
     tray_popup.py  los iconos de la bandeja
+    quick_search.py  la búsqueda rápida y el atajo Alt + Espacio
+    peek.py      la ventana de la vista previa
     folder_view.py  el interior de un portal
     control_panel.py  el panel de control y el editor de estilos; controls.py, sus interruptores y miniaturas
     panel.py     la ventana de cristal y el modo edición
-    widgets/     reloj, sistema, notas, la barra, los portales y la ventana del escritorio
+    widgets/     reloj, sistema, notas, la barra, los portales, la ventana del escritorio y el catálogo
   app.py       bandeja del sistema y coordinación
+  selftest.py  la comprobación de Lienzo.exe --self-test
+packaging/     la receta de PyInstaller para Lienzo.exe
+scripts/       crear el ejecutable, las capturas del README y el icono
 ```
 
 Un **estilo** dice cómo se ve una pieza (cristal, baldosa sólida o sin panel; oscuro o claro; radio; tipografía) y una **paleta** dice qué colores dio el fondo. Juntos forman un **tema**. Tenerlos separados es lo que permite cambiar de estilo sin perder tus colores, y al revés.
@@ -146,10 +169,10 @@ La tipografía de los números es [Space Grotesk](https://github.com/floriankars
 ## Pruebas
 
 ```powershell
-pytest
+.venv\Scripts\python -m pytest
 ```
 
-266 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja y los portales. Las pruebas nunca tocan tu escritorio real.
+309 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja, los portales, el catálogo, la búsqueda rápida y la vista previa de carpetas (con un ratón simulado: las pruebas nunca enganchan el de verdad). Las pruebas nunca tocan tu escritorio real.
 
 Para ver cómo quedaría con un fondo concreto sin abrir nada:
 
@@ -157,14 +180,25 @@ Para ver cómo quedaría con un fondo concreto sin abrir nada:
 python scripts/preview.py mi-fondo.jpg resultado.png
 ```
 
+## Crear el ejecutable
+
+```powershell
+.venv\Scripts\python -m pip install pyinstaller
+.venv\Scripts\python scripts\build_exe.py
+```
+
+Deja `dist\Lienzo.exe` y lo prueba con `Lienzo.exe --self-test`, que comprueba que todo lo necesario va dentro sin abrir ninguna ventana. En GitHub, cada push vuelve a crearlo y probarlo, y al subir una etiqueta (`git tag v1.0.0`) se publica una versión con el ejecutable adjunto (`.github/workflows`).
+
 ## Hoja de ruta
 
 - [x] **0.1** Motor de widgets, estilo cristal, colores del fondo, reloj, sistema, notas y la barra que sustituye a la de Windows
 - [x] **0.2** Estilos tipográfico, bento y cristal claro; panel de control; barra completa (bandeja, tiempo, búsqueda); portales de carpetas
 - [x] **0.3** Estilo distinto por widget, «crea tu estilo» (exportar e importar) y la ventana del escritorio
-- [ ] **0.4** Más widgets: tiempo, calendario, portapapeles, búsqueda rápida…
-- [ ] **0.5** Vista previa de carpetas con Ctrl + clic
-- [ ] **1.0** Ejecutable `.exe` e instalación sin Python
+- [x] **0.4** Catálogo de widgets (calendario, previsión, pomodoro, portapapeles, red, discos) y búsqueda rápida
+- [x] **0.5** Vista previa de carpetas con Ctrl + clic (gesto configurable)
+- [x] **1.0** `Lienzo.exe` de un solo archivo, publicado automáticamente al etiquetar una versión
+
+Ideas para después: varios monitores, que el desenfoque siga a los fondos animados y más widgets en el catálogo.
 
 ## Límites conocidos
 
@@ -174,6 +208,9 @@ python scripts/preview.py mi-fondo.jpg resultado.png
 - Un programa que no atienda el aviso `TaskbarCreated` no pondrá su icono en Lienzo hasta que se reinicie.
 - Las apps de la Tienda de Windows aparecen agrupadas en un solo icono.
 - Con varios monitores, la barra solo está en el principal.
+- El historial del portapapeles solo guarda texto y se borra al cerrar Lienzo: nunca se escribe en el disco.
+- La vista previa funciona sobre los iconos de la lista de archivos del Explorador, no sobre el árbol de la izquierda ni sobre «Este equipo».
+- Si otro programa ya usa Alt + Espacio, la búsqueda rápida no puede quedarse el atajo; se abre igual desde el menú de la bandeja.
 
 ## Licencia
 

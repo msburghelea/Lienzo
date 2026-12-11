@@ -12,6 +12,7 @@ import json
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import date
 
 TIMEOUT = 8
 USER_AGENT = "Lienzo (https://github.com/msburghelea/Lienzo)"
@@ -54,11 +55,30 @@ class Place:
 
 
 @dataclass(frozen=True)
+class Day:
+    """One day of the forecast."""
+
+    day: date
+    code: int
+    high: float
+    low: float
+
+    @property
+    def glyph(self) -> str:
+        return describe(self.code, True)[1]
+
+    @property
+    def text(self) -> str:
+        return describe(self.code, True)[0]
+
+
+@dataclass(frozen=True)
 class Weather:
     temperature: float
     code: int
     is_day: bool
     place: str
+    days: tuple[Day, ...] = ()
 
     @property
     def text(self) -> str:
@@ -92,6 +112,8 @@ def forecast_url(place: Place) -> str:
             "latitude": f"{place.latitude:.4f}",
             "longitude": f"{place.longitude:.4f}",
             "current": "temperature_2m,weather_code,is_day",
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min",
+            "forecast_days": 5,
             "timezone": "auto",
         }
     )
@@ -134,7 +156,27 @@ def parse_forecast(data: object, place: str = "") -> Weather | None:
     if temperature is None or code is None:
         return None
     is_day = current.get("is_day")
-    return Weather(temperature=temperature, code=int(code), is_day=is_day != 0, place=place)
+    return Weather(temperature=temperature, code=int(code), is_day=is_day != 0, place=place, days=parse_daily(data.get("daily")))
+
+
+def parse_daily(data: object) -> tuple[Day, ...]:
+    """The days of the forecast; any day with missing data is left out."""
+    if not isinstance(data, dict):
+        return ()
+    columns = [data.get(key) for key in ("time", "weather_code", "temperature_2m_max", "temperature_2m_min")]
+    if not all(isinstance(column, list) for column in columns):
+        return ()
+    days = []
+    for when, code, high, low in zip(*columns):
+        values = (_number(code), _number(high), _number(low))
+        if not isinstance(when, str) or None in values:
+            continue
+        try:
+            day = date.fromisoformat(when)
+        except ValueError:
+            continue
+        days.append(Day(day, int(values[0]), values[1], values[2]))
+    return tuple(days)
 
 
 def locate(city: str, fetch=fetch_json) -> Place | None:  # noqa: ANN001

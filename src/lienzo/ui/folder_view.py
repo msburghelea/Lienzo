@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QFileInfo, QFileSystemWatcher, QMimeData, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QFileInfo, QFileSystemWatcher, QMimeData, QObject, QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -30,12 +30,29 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.listing import Entry, drop_into, filter_entries, human_size, list_folder
+from ..core.peek import LEFT, MIDDLE_BUTTON, matches
 from ..core.style import Theme
 from .menu import round_corners
 from .painting import css
 
 PATH_ROLE = Qt.UserRole
 _OWN_ICON = {".lnk", ".url", ".exe", ".ico"}
+
+
+class PeekRequests(QObject):
+    """Where every folder view asks for a folder preview: (folder, global point)."""
+
+    requested = Signal(str, QPoint)
+
+
+_peek_requests: PeekRequests | None = None
+
+
+def peek_requests() -> PeekRequests:
+    global _peek_requests  # noqa: PLW0603 - one for the whole app, like the clipboard
+    if _peek_requests is None:
+        _peek_requests = PeekRequests()
+    return _peek_requests
 
 
 class ItemList(QListWidget):
@@ -58,6 +75,20 @@ class ItemList(QListWidget):
         self.setDragDropMode(QAbstractItemView.DragDrop)
         self.setDefaultDropAction(Qt.CopyAction)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        """The preview gesture on a folder shows it in a small window instead of selecting it."""
+        buttons = {Qt.LeftButton: LEFT, Qt.MiddleButton: MIDDLE_BUTTON}
+        mods = event.modifiers()
+        item = self.itemAt(event.position().toPoint())
+        if item is not None and matches(FolderView.peek_gesture, buttons.get(event.button(), ""), ctrl=bool(mods & Qt.ControlModifier),
+                                        alt=bool(mods & Qt.AltModifier), shift=bool(mods & Qt.ShiftModifier)):  # fmt: skip
+            path = Path(item.data(PATH_ROLE))
+            if path.is_dir():
+                event.accept()
+                peek_requests().requested.emit(str(path), event.globalPosition().toPoint())
+                return
+        super().mousePressEvent(event)
 
     # dragging out: hand other apps real files
     def mimeData(self, items) -> QMimeData:  # noqa: N802 (Qt naming)
@@ -91,6 +122,8 @@ class ItemList(QListWidget):
 
 
 class FolderView(QWidget):
+    peek_gesture: str | None = None  # the folder preview gesture for every view (None = off); set by the app
+
     navigated = Signal(object)  # Path now shown
     status = Signal(str)
     portal_requested = Signal(str)  # "make a portal of this folder" (offered when offer_portals is on)
@@ -287,6 +320,9 @@ class FolderView(QWidget):
         if item is not None:
             path = Path(item.data(PATH_ROLE))
             menu.addAction("Abrir", lambda: self._activate(item))
+            if path.is_dir() and FolderView.peek_gesture is not None:
+                where = self.items.viewport().mapToGlobal(self.items.visualItemRect(item).center())
+                menu.addAction("Vista previa", lambda: peek_requests().requested.emit(str(path), where))
             if self.offer_portals and path.is_dir():
                 menu.addAction("Crear un portal en el escritorio", lambda: self.portal_requested.emit(str(path)))
             menu.addAction("Mostrar en el Explorador", lambda: show_in_explorer(path))

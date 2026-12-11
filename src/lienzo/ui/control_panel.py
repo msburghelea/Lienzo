@@ -36,6 +36,7 @@ from ..core import autostart
 from ..core.color import RGB, mix
 from ..core.config import BACKDROP_BLUR, BACKDROP_TINT, COLORS_FROM_WALLPAPER
 from ..core.layouts import KINDS
+from ..core.peek import GESTURE_NAMES, GESTURES
 from ..core.style import (
     BARE,
     CRISTAL,
@@ -64,6 +65,12 @@ PRESET_ACCENTS: tuple[tuple[str, RGB], ...] = (
     ("Menta", (100, 210, 170)),
 )
 DESCRIPTIONS = {
+    "calendario": "El mes, con hoy marcado",
+    "prevision": "Cinco días de tiempo (usa la ciudad de la barra)",
+    "pomodoro": "25 minutos de concentración y 5 de descanso, con aviso",
+    "portapapeles": "Lo último que copiaste; un clic lo copia otra vez. No se guarda en disco",
+    "red": "Velocidad de bajada y subida en directo",
+    "discos": "Espacio libre de cada disco",
     "escritorio": "Tus archivos del escritorio en una ventana fija (el botón de la pantalla de la barra la abre y cierra)",
     "reloj": "Hora y fecha en grande",
     "sistema": "Procesador, memoria y disco",
@@ -194,6 +201,14 @@ class ControlPanel(QWidget):
         from ..core.layouts import NAMES
 
         for kind in KINDS:
+            switch = self._switch(lambda checked, k=kind: app.set_widget_visible(k, checked))
+            self.module_switches[kind] = switch
+            layout.addWidget(self._row(NAMES[kind], DESCRIPTIONS.get(kind, ""), switch))
+
+        self._section(layout, "Catálogo de widgets")
+        from ..core.layouts import CATALOG
+
+        for kind in CATALOG:
             switch = self._switch(lambda checked, k=kind: app.set_widget_visible(k, checked))
             self.module_switches[kind] = switch
             layout.addWidget(self._row(NAMES[kind], DESCRIPTIONS.get(kind, ""), switch))
@@ -581,6 +596,27 @@ class ControlPanel(QWidget):
         page, layout = self._page("Sistema", "")
         self.autostart_switch = self._switch(app.set_autostart)
         layout.addWidget(self._row("Iniciar con Windows", "Lienzo arranca solo al encender el ordenador", self.autostart_switch))
+        self.search_switch = self._switch(app.set_quick_search)
+        layout.addWidget(self._row(
+            "Búsqueda rápida con Alt + Espacio",
+            "Programas, archivos del escritorio y cuentas, desde cualquier sitio",
+            self.search_switch,
+        ))  # fmt: skip
+        self._section(layout, "Vista previa de carpetas")
+        self.peek_switch = self._switch(app.set_peek)
+        layout.addWidget(self._row(
+            "Ver una carpeta sin abrirla",
+            "En la ventana del escritorio, los portales, el Explorador y el escritorio de Windows",
+            self.peek_switch,
+        ))  # fmt: skip
+        self.gesture_box = QComboBox()
+        self.gesture_box.setObjectName("field")
+        for gesture in GESTURES:
+            self.gesture_box.addItem(GESTURE_NAMES[gesture], gesture)
+        self.gesture_box.currentIndexChanged.connect(
+            lambda _i: None if self._syncing else app.set_peek_gesture(self.gesture_box.currentData())
+        )
+        layout.addWidget(self._row("Gesto", "Sobre una carpeta. La rueda no abre pestañas nuevas del Explorador mientras está elegida", self.gesture_box))
         self._section(layout, "Herramientas")
         tools = QHBoxLayout()
         tools.addWidget(self._button("Volver a tomar los colores del fondo", lambda: app.recapture(force=True)))
@@ -658,6 +694,10 @@ class ControlPanel(QWidget):
             self.radius_value.setText(f"{radius} px" + ("" if config.radius is not None else " (estilo)"))
             self.blur_switch.setChecked(config.backdrop == BACKDROP_BLUR)
             self.autostart_switch.setChecked(autostart.is_enabled())
+            self.search_switch.setChecked(config.quick_search)
+            self.peek_switch.setChecked(config.peek)
+            self.gesture_box.setCurrentIndex(max(0, self.gesture_box.findData(config.peek_gesture)))
+            self.gesture_box.setEnabled(config.peek)
             self.autostart_switch.setEnabled(sys.platform == "win32")
             self.status.setText(self._status_text())
         finally:
@@ -704,7 +744,7 @@ class ControlPanel(QWidget):
 
     def _status_text(self) -> str:
         visible = sum(1 for w in self.lienzo.config.widgets if w.visible)
-        return f"{visible} de {len(KINDS)} módulos en el escritorio\nEstilo: {self.lienzo.style(self.lienzo.config.style).name}"
+        return f"{visible} módulos en el escritorio\nEstilo: {self.lienzo.style(self.lienzo.config.style).name}"
 
     # ------------------------------------------------------------------ look
     def restyle(self) -> None:

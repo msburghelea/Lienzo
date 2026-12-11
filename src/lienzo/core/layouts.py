@@ -7,9 +7,13 @@ from .geometry import EDGE_MARGIN, Rect, keep_inside
 
 CLOCK, SYSTEM, NOTES, DOCK, PORTAL, DESKTOP = "reloj", "sistema", "notas", "dock", "portal", "escritorio"
 KINDS = (DESKTOP, CLOCK, SYSTEM, NOTES, DOCK)  # one of each; portals are as many as the user wants
+CALENDAR, POMODORO, CLIPBOARD, NETWORK, DISKS, FORECAST = "calendario", "pomodoro", "portapapeles", "red", "discos", "prevision"
+CATALOG = (CALENDAR, FORECAST, POMODORO, CLIPBOARD, NETWORK, DISKS)  # optional: off until the user turns them on
 NAMES = {
     CLOCK: "Reloj y fecha", SYSTEM: "Monitor del sistema", NOTES: "Notas", DOCK: "Dock",
     PORTAL: "Portal de carpeta", DESKTOP: "Ventana del escritorio",
+    CALENDAR: "Calendario", POMODORO: "Pomodoro", CLIPBOARD: "Portapapeles", NETWORK: "Red",
+    DISKS: "Discos", FORECAST: "Previsión del tiempo",
 }  # fmt: skip
 
 # Size of each widget at 100 %. The dock grows with its icons; this is its empty size.
@@ -20,6 +24,12 @@ SIZES: dict[str, tuple[int, int]] = {
     DOCK: (320, 76),
     PORTAL: (250, 64),
     DESKTOP: (600, 440),  # its starting size: it can be resized
+    CALENDAR: (300, 296),
+    POMODORO: (320, 212),
+    CLIPBOARD: (320, 268),
+    NETWORK: (300, 168),
+    DISKS: (300, 212),
+    FORECAST: (360, 176),
 }
 GAP = 20
 
@@ -56,7 +66,30 @@ def ensure_all_kinds(widgets: list[WidgetConfig], area: Rect) -> list[WidgetConf
     """Add any widget the config does not know yet (new in this version)."""
     known = {w.kind for w in widgets}
     missing = [w for w in default_layout(area) if w.kind not in known]
-    return [w for w in widgets if w.kind in KINDS or w.kind == PORTAL] + missing
+    return [w for w in widgets if w.kind in KINDS or w.kind in CATALOG or w.kind == PORTAL] + missing
+
+
+def free_spot(size: tuple[int, int], taken: list[Rect], area: Rect, step: int = 16) -> tuple[int, int]:
+    """The first place where a widget of ``size`` fits without touching the others.
+
+    It looks from the right edge towards the left, top to bottom, because the
+    widgets live on the right (the left is for the desktop window and portals).
+    If the screen is full, the centre.
+    """
+    ax, ay, aw, ah = area
+    width, height = size
+    padding = GAP // 2
+
+    def clear(x: int, y: int) -> bool:
+        return all(x + width + padding <= tx or tx + tw + padding <= x or y + height + padding <= ty or ty + th + padding <= y
+                   for tx, ty, tw, th in taken)  # fmt: skip
+
+    right = ax + aw - EDGE_MARGIN - width
+    for x in range(right, ax + EDGE_MARGIN - 1, -step):
+        for y in range(ay + EDGE_MARGIN, ay + ah - EDGE_MARGIN - height + 1, step):
+            if clear(x, y):
+                return x, y
+    return keep_inside(ax + (aw - width) // 2, ay + (ah - height) // 2, width, height, area)
 
 
 def portal_spot(existing: int, area: Rect, start_x: int | None = None) -> tuple[int, int]:

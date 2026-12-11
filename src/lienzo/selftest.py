@@ -5,6 +5,7 @@ Exit code 0 = OK. Details on failure go to %TEMP%/lienzo-selftest.log.
 
 from __future__ import annotations
 
+import sys
 import tempfile
 import traceback
 from importlib import resources
@@ -24,6 +25,10 @@ def main() -> int:
         for name in ("icon.png", "icon.ico", "fonts/SpaceGrotesk-Medium.ttf", "fonts/SpaceGrotesk-Bold.ttf"):
             if not (data / name).is_file():
                 raise FileNotFoundError(name)
+        if sys.platform == "win32":
+            from .core.peek_win32 import FolderFinder
+
+            FolderFinder(list)._automation()  # the folder preview: comtypes and its UI Automation wrapper
     except Exception:
         LOG.write_text(traceback.format_exc(), encoding="utf-8")
         return 1

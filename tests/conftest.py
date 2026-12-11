@@ -54,6 +54,9 @@ def hands_off_windows(monkeypatch):
     monkeypatch.setattr(app_module, "WeatherService", InlineWeather)
     monkeypatch.setattr(app_module, "make_desktop", NoDesktop)
     monkeypatch.setattr(app_module, "make_tray_host", lambda: None)
+    monkeypatch.setattr(app_module, "make_hotkey", lambda callback: None)  # never take Alt + Space from the real system
+    monkeypatch.setattr(app_module, "make_mouse_watcher", lambda *args: None)  # never hook the real mouse
+    monkeypatch.setattr(app_module.FolderView, "peek_gesture", None)  # a class setting: back to off after each test
     monkeypatch.setattr(guardian, "start", lambda pid: started.append(pid) or True)
     monkeypatch.setattr(weather_module, "fetch_json", no_network)
     return started

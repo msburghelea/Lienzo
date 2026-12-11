@@ -5,15 +5,17 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QFont, QIcon, QPainter
+from PySide6.QtGui import QCursor, QFont, QGuiApplication, QIcon, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from ..core.geometry import Rect, keep_inside
 from ..core.paths import special_folder
+from ..core.peek import LEFT, matches
 from ..core.shortcuts import desktop_items, display_name, launch
 from ..core.style import Theme
 from . import fonts
 from .backdrop import Backdrop
+from .folder_view import FolderView, peek_requests
 from .icons import pixmap_for
 from .menu import round_corners
 from .painting import css
@@ -117,6 +119,12 @@ class DesktopPopup(QWidget):
 
     def _open_item(self, item: QListWidgetItem) -> None:
         path = item.data(Qt.UserRole)
+        mods = QGuiApplication.keyboardModifiers()
+        if Path(path).is_dir() and matches(FolderView.peek_gesture, LEFT, ctrl=bool(mods & Qt.ControlModifier),
+                                           alt=bool(mods & Qt.AltModifier), shift=bool(mods & Qt.ShiftModifier)):  # fmt: skip
+            self.close()
+            peek_requests().requested.emit(path, QCursor.pos())
+            return
         self.close()
         try:
             launch(path)

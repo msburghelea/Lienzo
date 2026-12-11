@@ -6,11 +6,12 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 from importlib import resources
 from logging.handlers import RotatingFileHandler
 from typing import Callable
 
-from PySide6.QtCore import QObject, QRect, QTimer
+from PySide6.QtCore import QObject, QPoint, QRect, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QColorDialog, QMenu, QSystemTrayIcon
@@ -30,7 +31,23 @@ from .core.config import (
 )
 from .core.desktop import make_desktop
 from .core.geometry import Rect, keep_inside
-from .core.layouts import CLOCK, DESKTOP, DOCK, KINDS, NAMES, NOTES, PORTAL, SYSTEM, default_layout, ensure_all_kinds, portal_spot
+from .core.layouts import (
+    CATALOG,
+    CLOCK,
+    DESKTOP,
+    DOCK,
+    FORECAST,
+    KINDS,
+    NAMES,
+    NOTES,
+    PORTAL,
+    SIZES,
+    SYSTEM,
+    default_layout,
+    ensure_all_kinds,
+    free_spot,
+    portal_spot,
+)
 from .core.palette import extract_palette
 from .core.paths import special_folder
 from .core.shortcuts import launch
@@ -55,10 +72,16 @@ from .core.windows import coverage, visible_window_rects
 from .ui import fonts
 from .ui.backdrop import Backdrop, blur, grab_screen, sample
 from .ui.desktop_layer import DesktopLayer
+from .ui.quick_search import QuickSearch, make_hotkey
+from .core.peek import valid_gesture
+from .core.peek_win32 import make_mouse_watcher
+from .ui.folder_view import FolderView, peek_requests
+from .ui.peek import PeekPopup, PeekService
 from .ui.weather_service import WeatherService
 from .ui.menu import round_corners, stylesheet
 from .ui.panel import WidgetWindow
 from .ui.widgets.clock import ClockWidget
+from .ui.widgets.catalog import CATALOG_FACTORIES, ForecastWidget
 from .ui.widgets.desktop_window import DesktopWindow
 from .ui.widgets.dock import DockWidget
 from .ui.widgets.notes import NotesWidget
@@ -71,6 +94,7 @@ INSTANCE_KEY = "lienzo-single-instance"
 FACTORIES: dict[str, type[WidgetWindow]] = {
     CLOCK: ClockWidget, SYSTEM: SystemWidget, NOTES: NotesWidget, DOCK: DockWidget, PORTAL: PortalWidget,
     DESKTOP: DesktopWindow,
+    **CATALOG_FACTORIES,
 }  # fmt: skip
 
 CLEAN_LIMIT = 0.03  # up to 3 % of the desktop hidden by windows still counts as "clean"
@@ -118,8 +142,13 @@ class Lienzo(QObject):
         self._tray_timer = QTimer(self, interval=250, timeout=self._tend_tray)
         self._tray_ticks = 0
         self.weather = WeatherService(weather_fetch, threaded=weather_threaded)
-        self.weather.updated.connect(lambda _weather: (self._place_bar(), self._sync_panel()))
+        self.weather.updated.connect(lambda _weather: (self._place_bar(), self._sync_panel(), self._feed_forecast()))
         self.panel = None  # the control panel, created the first time it is opened
+        self.quick_search: QuickSearch | None = None
+        self.hotkey = None
+        self.peek_popup: PeekPopup | None = None
+        self.peek_service: PeekService | None = None
+        peek_requests().requested.connect(self.show_peek)
         self.widgets: dict[str, WidgetWindow] = {}
         self.backdrop: Backdrop | None = None
         self.edit_mode = False
@@ -172,6 +201,8 @@ class Lienzo(QObject):
         self._update_tray_host()
         if self.config.weather:
             self.weather.start(self.config.weather_city)
+        self.set_quick_search(self.config.quick_search, save=False)
+        self.set_peek(self.config.peek, save=False)
         # before the screenshot, so the blur behind the glass has no icons in it
         self.layer.set_hide_icons(self.config.hide_icons, wait=True)
         self._capture()
@@ -286,6 +317,82 @@ class Lienzo(QObject):
         self._sync_menu()
         self.save()
 
+    # ----------------------------------------------------------- quick search
+    def _search_sources(self) -> tuple[list, list, list[str]]:
+        from .core.search import start_menu_folders
+
+        dock = self.config.widget(DOCK)
+        pinned = list(dock.options.get("items", [])) if dock is not None else []
+        return start_menu_folders(), [special_folder("desktop"), special_folder("public_desktop")], pinned
+
+    def toggle_quick_search(self) -> None:
+        if self.quick_search is None:
+            self.quick_search = QuickSearch(self.theme, self._search_sources)
+            self.quick_search.message.connect(self.notify)
+        self.quick_search.set_theme(self.theme)
+        self.quick_search.toggle()
+
+    def set_quick_search(self, enabled: bool, *, save: bool = True) -> None:
+        """Alt + Space for the quick search, or not (it stays in the tray menu either way)."""
+        self.config.quick_search = enabled
+        if enabled and self.hotkey is None:
+            self.hotkey = make_hotkey(self.toggle_quick_search)
+            if self.hotkey is not None and not self.hotkey.register():
+                self.hotkey = None
+        elif not enabled and self.hotkey is not None:
+            self.hotkey.unregister()
+            self.hotkey = None
+        self._sync_menu()
+        if save:
+            self.save()
+
+    # ------------------------------------------------------------ folder peek
+    def _peek_gesture(self) -> str | None:
+        return self.config.peek_gesture if self.config.peek else None
+
+    def _desktop_folders(self) -> list[Path]:
+        return [special_folder("desktop"), special_folder("public_desktop")]
+
+    def set_peek(self, enabled: bool, *, save: bool = True) -> None:
+        """The folder preview gesture, in Lienzo's views and (on Windows) in Explorer and the desktop."""
+        self.config.peek = enabled
+        FolderView.peek_gesture = self._peek_gesture()
+        if enabled and self.peek_service is None:
+            service = PeekService(self._peek_gesture, self._desktop_folders, watcher_factory=make_mouse_watcher)
+            if service.start():
+                service.requested.connect(self.show_peek)
+                service.pressed.connect(self._peek_pressed)
+                self.peek_service = service
+                log.info("Vista previa de carpetas: también en el Explorador y el escritorio")
+        elif not enabled:
+            if self.peek_service is not None:
+                self.peek_service.stop()
+                self.peek_service = None
+            if self.peek_popup is not None:
+                self.peek_popup.close()
+        self._sync_menu()
+        if save:
+            self.save()
+
+    def set_peek_gesture(self, gesture: str) -> None:
+        self.config.peek_gesture = valid_gesture(gesture)
+        FolderView.peek_gesture = self._peek_gesture()
+        self._sync_menu()
+        self.save()
+
+    def show_peek(self, folder: str, where: QPoint) -> None:
+        if not self.config.peek or not Path(folder).is_dir():
+            return
+        if self.peek_popup is None:
+            self.peek_popup = PeekPopup(self.theme, self.backdrop)
+            self.peek_popup.message.connect(self.notify)
+        self.peek_popup.set_theme(self.theme, self.backdrop)
+        self.peek_popup.show_folder(Path(folder), where)
+
+    def _peek_pressed(self, where: QPoint) -> None:
+        if self.peek_popup is not None:
+            self.peek_popup.close_if_outside(where)
+
     # ---------------------------------------------------------------- weather
     def set_weather_enabled(self, enabled: bool) -> None:
         self.config.weather = enabled
@@ -293,6 +400,7 @@ class Lienzo(QObject):
             self.weather.start(self.config.weather_city)
         else:
             self.weather.stop()
+        self._feed_forecast()
         self._place_bar()
         self._sync_menu()
         self.save()
@@ -598,6 +706,8 @@ class Lienzo(QObject):
             self._place_bar()
         if isinstance(widget, DesktopWindow):
             widget.portal_requested.connect(self.add_portal)
+        if isinstance(widget, ForecastWidget):
+            QTimer.singleShot(0, self._feed_forecast)
         if isinstance(widget, PortalWidget):
             widget.remove_requested.connect(lambda w: self.remove_portal(w.cfg.id))
         widget.set_theme(self._theme_for(widget), self.backdrop)  # now that it is in its place
@@ -680,8 +790,26 @@ class Lienzo(QObject):
         self._sync_menu()
         self.save()
 
+    def _feed_forecast(self) -> None:
+        widget = self.widgets.get(FORECAST)
+        if isinstance(widget, ForecastWidget):
+            if not self.config.weather:
+                widget.set_weather(None, "Activa «El tiempo en la barra» en el panel de control")
+            else:
+                widget.set_weather(self.weather.weather, self.weather.problem or "Buscando el tiempo…")
+
+    def _add_catalog_widget(self, kind: str) -> WidgetConfig:
+        """First time a catalog widget is turned on: find it a free place on the screen."""
+        taken = [(w.x(), w.y(), w.width(), w.height()) for w in self.widgets.values() if w.isVisible()]
+        x, y = free_spot(SIZES[kind], taken, self.area())
+        cfg = WidgetConfig(id=kind, kind=kind, x=x, y=y, visible=False)
+        self.config.widgets.append(cfg)
+        return cfg
+
     def set_widget_visible(self, widget_id: str, visible: bool) -> None:
         cfg = self.config.widget(widget_id)
+        if cfg is None and widget_id in CATALOG and visible:
+            cfg = self._add_catalog_widget(widget_id)
         if cfg is None:
             return
         if cfg.kind == PORTAL and not visible:  # the × of a portal removes it
@@ -733,6 +861,7 @@ class Lienzo(QObject):
         menu = QMenu()
         round_corners(menu)
         menu.addAction("Panel de control…", self.open_panel)
+        menu.addAction("Búsqueda rápida (Alt + Espacio)", self.toggle_quick_search)
         menu.addSeparator()
         self._edit_action = QAction("Modo edición (mover widgets)", menu, checkable=True)
         self._edit_action.triggered.connect(self.set_edit_mode)
@@ -747,6 +876,13 @@ class Lienzo(QObject):
             widgets.addAction(action)
             self._widget_actions[kind] = action
         widgets.addSeparator()
+        catalog_menu = widgets.addMenu("Catálogo")
+        round_corners(catalog_menu)
+        for kind in CATALOG:
+            action = QAction(NAMES[kind], catalog_menu, checkable=True)
+            action.triggered.connect(lambda checked, k=kind: self.set_widget_visible(k, checked))
+            catalog_menu.addAction(action)
+            self._widget_actions[kind] = action
         widgets.addAction("Nuevo portal de carpeta…", self.choose_new_portal)
         widgets.addAction("Recolocar todo", self.reset_layout)
 
@@ -913,6 +1049,12 @@ class Lienzo(QObject):
         self.menu.activateWindow()  # the bar never takes the focus: without this the menu would not close
 
     def shutdown(self) -> None:
+        if self.peek_service is not None:
+            self.peek_service.stop()
+            self.peek_service = None
+        if self.hotkey is not None:
+            self.hotkey.unregister()
+            self.hotkey = None
         self.weather.stop()
         self._tray_timer.stop()
         if self.tray_host is not None:

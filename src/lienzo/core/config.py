@@ -12,6 +12,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .peek import DEFAULT_GESTURE, valid_gesture
 from .palette import Palette
 from .style import CUSTOM_PREFIX, DEFAULT_STYLE, STYLES, Style, style_from_dict, style_to_dict
 
@@ -82,6 +83,9 @@ class Config:
     tray_icons: bool = True  # the notification area icons in Lienzo's bar (while it replaces the Windows one)
     weather: bool = True  # the weather at the left of the bar
     weather_city: str = ""  # "" = worked out from the internet connection
+    quick_search: bool = True  # Alt + Space opens the quick search
+    peek: bool = True  # the folder preview gesture
+    peek_gesture: str = DEFAULT_GESTURE  # which one: "ctrl", "alt" or "medio"
     custom_styles: list[Style] = field(default_factory=list)  # the styles the user made
     widgets: list[WidgetConfig] = field(default_factory=list)
 
@@ -107,6 +111,9 @@ class Config:
             "tray_icons": self.tray_icons,
             "weather": self.weather,
             "weather_city": self.weather_city,
+            "quick_search": self.quick_search,
+            "peek": self.peek,
+            "peek_gesture": self.peek_gesture,
             "custom_styles": [style_to_dict(style) for style in self.custom_styles],
             "widgets": [w.to_dict() for w in self.widgets],
         }
@@ -147,6 +154,9 @@ class Config:
             weather=data.get("weather") is not False,
             weather_city=str(data["weather_city"])[:80] if isinstance(data.get("weather_city"), str) else "",
             custom_styles=custom,
+            quick_search=data.get("quick_search") is not False,
+            peek=data.get("peek") is not False,
+            peek_gesture=valid_gesture(data.get("peek_gesture")),
             widgets=widgets,
         )
 
