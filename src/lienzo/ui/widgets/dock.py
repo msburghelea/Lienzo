@@ -2,8 +2,9 @@
 
 It works in two ways. As a *floating dock* it only launches things. When
 Lienzo replaces the Windows taskbar it moves into the strip the taskbar
-occupied, shows the open windows and adds Start, quick settings, the time and
-a button to bring the Windows taskbar back for a moment.
+occupied and offers all of it: the weather, Start, search, task view, the
+open windows, the notification area icons, network/sound/battery (quick
+settings), the time (notifications) and "show desktop".
 
 In that strip it has two looks: a floating pill while the desktop is in view,
 and a band from edge to edge while a program is maximised, because a pill
@@ -20,6 +21,7 @@ from PySide6.QtCore import QEasingCurve, QPoint, QRect, QRectF, Qt, QTimer, QVar
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QSpacerItem, QWidget
 
+from ...core import sysinfo
 from ...core.desktop import VK_LWIN, NoDesktop
 from ...core.geometry import Rect
 from ...core.layouts import DOCK, SIZES
@@ -28,13 +30,15 @@ from ...core.shortcuts import desktop_shortcuts, display_name, launch
 from ...core.style import Theme
 from ...core.taskbar import ACTIVATE, LAUNCH, MINIMIZE, Entry, Pinned, build_entries, click_action, describe_pinned
 from ...core.textos import hora
+from ...core.weather import Weather
 from .. import fonts
 from ..desktop_popup import DesktopPopup
-from ..glyphs import CHEVRON_UP, DESKTOP, SETTINGS, SHOW_DESKTOP, START, paint_glyph
+from ..glyphs import BATTERY, CHEVRON_UP, DESKTOP, SEARCH, SHOW_DESKTOP, SPEAKER, START, TASK_VIEW, paint_glyph
 from ..icons import pixmap_for
 from ..menu import round_corners
 from ..painting import css, qcolor
 from ..panel import WidgetWindow
+from ..tray_popup import TrayPopup
 
 MAX_ITEMS = 16
 RENDER_SIZE = 64  # icons are fetched once at this size and scaled when painting
@@ -42,7 +46,8 @@ POLL_MS = 400
 STRIP_MARGIN = 3  # air above and below the bar inside the taskbar strip
 MIN_STRIP = 36  # a strip thinner than this cannot hold the bar
 BAND_ALPHA = 0.84  # under a maximised program the bar is denser than the glass of the widgets
-VK_A, VK_D, VK_N = 0x41, 0x44, 0x4E
+VK_A, VK_D, VK_N, VK_S, VK_W, VK_TAB = 0x41, 0x44, 0x4E, 0x53, 0x57, 0x09
+STATUS_MS = 10_000
 
 
 @dataclass(frozen=True)
@@ -180,6 +185,100 @@ class ClockButton(BarButton):
         painter.drawText(QRectF(0, top + time_h + gap, self.width(), date_h), Qt.AlignCenter, self._date)
 
 
+class TextButton(BarButton):
+    """A glyph with one or two lines of text beside it (weather, search)."""
+
+    def __init__(self, theme: Theme, metrics: Metrics, tooltip: str, glyph: str, *, pill: bool = False) -> None:
+        self.glyph = glyph
+        self.lines: tuple[str, ...] = ()
+        self.pill = pill
+        super().__init__(theme, metrics, tooltip)
+
+    def _fonts(self) -> tuple[QFont, QFont]:
+        families = self.theme.style.ui_fonts
+        return fonts.make(families, 12, QFont.DemiBold), fonts.make(families, 10, QFont.Normal)
+
+    def set_lines(self, *lines: str) -> None:
+        self.lines = tuple(line for line in lines if line)
+        self.apply_metrics()
+        self.update()
+
+    def apply_metrics(self) -> None:
+        first, second = self._fonts()
+        widths = [QFontMetrics(first if i == 0 else second).horizontalAdvance(line) for i, line in enumerate(self.lines)]
+        text = max(widths, default=0)
+        glyph = self.metrics.glyph
+        self.setFixedSize(12 + glyph + (8 + text if text else 0) + 12, self.metrics.cell_h)
+
+    def paint_hover(self, painter: QPainter) -> None:
+        if self.pill:  # the search box is always drawn, a little lighter under the cursor
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(qcolor(self.theme.text, 0.16 if self._hover else 0.09))
+            rect = QRectF(self.rect()).adjusted(2, 6, -2, -6)
+            painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
+        else:
+            super().paint_hover(painter)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        self.paint_hover(painter)
+        size = self.metrics.glyph
+        paint_glyph(painter, self.glyph, QRectF(12, (self.height() - size) / 2, size, size), qcolor(self.theme.text, 0.92))
+        if not self.lines:
+            return
+        first, second = self._fonts()
+        left = 12 + size + 8
+        heights = [QFontMetrics(first if i == 0 else second).height() for i in range(len(self.lines))]
+        top = (self.height() - sum(heights)) / 2
+        for index, line in enumerate(self.lines):
+            painter.setFont(first if index == 0 else second)
+            painter.setPen(qcolor(self.theme.text, 1.0 if index == 0 else self.theme.style.dim_alpha + 0.1))
+            painter.drawText(QRectF(left, top, self.width() - left, heights[index]), Qt.AlignLeft | Qt.AlignVCenter, line)
+            top += heights[index]
+
+
+class StatusButton(BarButton):
+    """Network, sound and battery, together, like Windows: one click opens quick settings."""
+
+    def __init__(self, theme: Theme, metrics: Metrics) -> None:
+        self.network = sysinfo.network_kind()
+        self.power = sysinfo.battery()
+        super().__init__(theme, metrics, "")
+        self._timer = QTimer(self, interval=STATUS_MS, timeout=self.refresh)
+        self._timer.start()
+        self.refresh()
+
+    def _glyphs(self) -> list[str]:
+        return [self.network, SPEAKER] + ([BATTERY] if self.power is not None else [])
+
+    def apply_metrics(self) -> None:
+        self.setFixedSize(10 + len(self._glyphs()) * (self.metrics.glyph + 6) + 4, self.metrics.cell_h)
+
+    def refresh(self) -> None:
+        network, power = sysinfo.network_kind(), sysinfo.battery()
+        changed_size = (power is None) != (self.power is None)
+        self.network, self.power = network, power
+        names = {sysinfo.WIFI: "Wi-Fi", sysinfo.CABLE: "Red por cable", sysinfo.OFFLINE: "Sin conexión"}
+        tip = [names.get(network, "Red"), "Sonido"]
+        if power is not None:
+            tip.append(f"Batería {power[0]} %" + (" (cargando)" if power[1] else ""))
+        self.setToolTip(" · ".join(tip) + "\nClic: ajustes rápidos")
+        if changed_size:
+            self.apply_metrics()
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        self.paint_hover(painter)
+        size = self.metrics.glyph
+        x = 8.0
+        for glyph in self._glyphs():
+            level = self.power[0] / 100 if glyph == BATTERY and self.power else None
+            paint_glyph(painter, glyph, QRectF(x, (self.height() - size) / 2, size, size), qcolor(self.theme.text, 0.92), level)
+            x += size + 6
+
+
 class Separator(QWidget):
     def __init__(self, theme: Theme, metrics: Metrics) -> None:
         super().__init__()
@@ -288,7 +387,7 @@ class AppButton(BarButton):
 class DockWidget(WidgetWindow):
     kind = DOCK
     extra_flags = Qt.WindowDoesNotAcceptFocus  # a click on the bar must not take the focus from your program
-    peek_requested = Signal()
+    menu_requested = Signal(QPoint)  # right click on an empty part of the bar
 
     def build(self) -> None:
         self.desktop = NoDesktop()
@@ -302,14 +401,21 @@ class DockWidget(WidgetWindow):
         self._order: list[str] = []
         self._foreground = 0
         self._popup: DesktopPopup | None = None
+        self.tray_host = None  # the notification area (set by the app on Windows)
+        self._tray_popup: TrayPopup | None = None
+        self.weather: Weather | None = None
         self._floating_centre: int | None = None  # where the floating dock was while it acts as taskbar
 
         theme, metrics = self.theme, self.metrics
         self.start_button = GlyphButton(START, theme, metrics, "Inicio")
         self.desktop_button = GlyphButton(DESKTOP, theme, metrics, "Escritorio")
-        self.settings_button = GlyphButton(SETTINGS, theme, metrics, "Ajustes rápidos: sonido, red…")
+        self.weather_button = TextButton(theme, metrics, "El tiempo", "nubes")
+        self.search_button = TextButton(theme, metrics, "Buscar en el equipo y en la web", SEARCH, pill=True)
+        self.search_button.set_lines("Buscar")
+        self.task_view_button = GlyphButton(TASK_VIEW, theme, metrics, "Vista de tareas")
+        self.tray_button = GlyphButton(CHEVRON_UP, theme, metrics, "Iconos de la bandeja")
+        self.status_button = StatusButton(theme, metrics)
         self.clock_button = ClockButton(theme, metrics)
-        self.peek_button = GlyphButton(CHEVRON_UP, theme, metrics, "Mostrar la barra de Windows un momento")
         self.show_desktop_button = GlyphButton(SHOW_DESKTOP, theme, metrics, "Minimizar todo y mostrar el escritorio")
         self.left_separator, self.right_separator = Separator(theme, metrics), Separator(theme, metrics)
         self.hint = QLabel("Arrastra aquí tus apps y carpetas")
@@ -318,9 +424,12 @@ class DockWidget(WidgetWindow):
 
         self.start_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN))
         self.desktop_button.clicked.connect(self.toggle_desktop_popup)
-        self.settings_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_A))
+        self.weather_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_W))  # the Windows widgets board
+        self.search_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_S))
+        self.task_view_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_TAB))
+        self.tray_button.clicked.connect(self.toggle_tray_popup)
+        self.status_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_A))
         self.clock_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_N))
-        self.peek_button.clicked.connect(self.peek_requested)
         self.show_desktop_button.clicked.connect(lambda: self.desktop.press_keys(VK_LWIN, VK_D))  # Win + D, as Windows does
 
         self._apps = QHBoxLayout()
@@ -330,18 +439,19 @@ class DockWidget(WidgetWindow):
         # edge, like the Windows taskbar; these two gaps (empty while it is a pill) make that happen.
         self._lead_gap = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
         self._mid_gap = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
-        self._corner = (self.right_separator, self.settings_button, self.clock_button, self.peek_button, self.show_desktop_button)
+        self._corner = (self.right_separator, self.tray_button, self.status_button, self.clock_button, self.show_desktop_button)
         self._row = QHBoxLayout(self)
         self._row.setSpacing(0)
+        self._row.addWidget(self.weather_button)  # the left edge, as in Windows
         self._row.addItem(self._lead_gap)
-        for item in (self.start_button, self.desktop_button, self.left_separator):
+        for item in (self.start_button, self.search_button, self.task_view_button, self.desktop_button, self.left_separator):
             self._row.addWidget(item)
         self._row.addLayout(self._apps)
         self._row.addWidget(self.hint)
         self._row.addItem(self._mid_gap)
         for item in self._corner:
             self._row.addWidget(item)
-        self._taskbar_parts = (self.start_button, *self._corner)
+        self._taskbar_parts = (self.start_button, self.search_button, self.task_view_button, *self._corner)
 
         self.setAcceptDrops(True)
         if "items" not in self.cfg.options:  # first time: bring what is on the desktop
@@ -390,11 +500,13 @@ class DockWidget(WidgetWindow):
             return
         self.hint.setFont(fonts.make(self.theme.style.ui_fonts, 13 if self.metrics.height >= 60 else 12, QFont.Medium))
         self.hint.setStyleSheet(f"color: {css(self.theme.text, self.theme.style.dim_alpha)};")
-        for part in (self.start_button, self.desktop_button, self.settings_button, self.clock_button, self.peek_button,
-                     self.show_desktop_button, self.left_separator, self.right_separator, *self.buttons):  # fmt: skip
+        for part in (self.start_button, self.desktop_button, self.search_button, self.task_view_button, self.weather_button,
+                     self.tray_button, self.status_button, self.clock_button, self.show_desktop_button,
+                     self.left_separator, self.right_separator, *self.buttons):  # fmt: skip
             part.restyle(self.theme, self.metrics)
-        if self._popup is not None:
-            self._popup.set_theme(self.theme, self.backdrop)
+        for popup in (self._popup, self._tray_popup):
+            if popup is not None:
+                popup.set_theme(self.theme, self.backdrop)
 
     # ------------------------------------------------------------------- modes
     def set_desktop(self, desktop) -> None:  # noqa: ANN001
@@ -427,6 +539,55 @@ class DockWidget(WidgetWindow):
     def _apply_mode(self) -> None:
         for part in self._taskbar_parts:
             part.setVisible(self.replacing_taskbar)
+        self.tray_button.setVisible(self.replacing_taskbar and self.tray_host is not None)
+        self.weather_button.setVisible(self.replacing_taskbar and self.weather is not None)
+
+    # ----------------------------------------------------------- the extras
+    def set_weather(self, weather: Weather | None) -> None:
+        """Show (or hide, with ``None``) the weather at the left of the bar."""
+        self.weather = weather
+        if weather is not None:
+            self.weather_button.glyph = weather.glyph
+            self.weather_button.set_lines(weather.degrees, weather.text)
+            self.weather_button.setToolTip(f"{weather.place}: {weather.text}, {weather.degrees}" if weather.place else weather.text)
+        self._apply_mode()
+        self._refit()
+
+    def set_tray_host(self, host) -> None:  # noqa: ANN001
+        """Give the bar the notification area icons (``None`` = Windows keeps them)."""
+        self.tray_host = host
+        if host is None and self._tray_popup is not None:
+            self._tray_popup.close()
+        self._apply_mode()
+        self._refit()
+
+    def tray_changed(self) -> None:
+        if self._tray_popup is not None:
+            self._tray_popup.refresh_if_open()
+
+    def toggle_tray_popup(self) -> None:
+        if self.tray_host is None:
+            return
+        if self._tray_popup is None:
+            self._tray_popup = TrayPopup(self.tray_host, self.theme, self.backdrop)
+        if self._tray_popup.isVisible():
+            self._tray_popup.close()
+            return
+        self._tray_popup.host = self.tray_host
+        anchor = QRect(self.tray_button.mapToGlobal(QPoint(0, 0)), self.tray_button.size())
+        anchor.setTop(self.y())
+        self._tray_popup.open_over(anchor, WidgetWindow.area(self))
+
+    def tray_anchor(self) -> tuple[int, int, int, int]:
+        """Where the tray button is, in physical pixels (programs ask where their icon is)."""
+        corner = self.tray_button.mapToGlobal(QPoint(0, 0))
+        ratio = self.devicePixelRatioF()
+        return (round(corner.x() * ratio), round(corner.y() * ratio),
+                round(self.tray_button.width() * ratio), round(self.tray_button.height() * ratio))  # fmt: skip
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """Right click on the bar itself (not on an app): Lienzo's own menu."""
+        self.menu_requested.emit(event.globalPos())
 
     # ------------------------------------------------------------------- items
     def _pinned_list(self) -> list[Pinned]:
@@ -504,10 +665,11 @@ class DockWidget(WidgetWindow):
         height = self.metrics.height
         strip = self.strip
         if strip is not None and self.band:  # the whole strip: apps in the middle, system corner at the right edge
-            corner = sum(part.width() for part in self._corner)
-            centre = width - 2 * padding - corner
-            lead = (strip.width() - centre) // 2 - padding
-            middle = strip.width() - 2 * padding - lead - centre - corner
+            corner = sum(part.width() for part in self._corner if not part.isHidden())
+            weather = self.weather_button.width() if not self.weather_button.isHidden() else 0
+            centre = width - 2 * padding - corner - weather
+            lead = (strip.width() - centre) // 2 - padding - weather
+            middle = strip.width() - 2 * padding - weather - lead - centre - corner
             if lead < 0 or middle < 0:  # too many icons for that: everything together, centred
                 lead, middle = max(0, (strip.width() - width) // 2), 0
             self._set_gaps(lead, middle)

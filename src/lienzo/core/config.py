@@ -79,6 +79,9 @@ class Config:
     replace_taskbar: bool = True  # hide the Windows taskbar and put Lienzo's bar in its place
     opacity: float | None = None  # glass opacity chosen in the control panel; None = the style's
     radius: int | None = None  # corner rounding chosen in the control panel; None = the style's
+    tray_icons: bool = True  # the notification area icons in Lienzo's bar (while it replaces the Windows one)
+    weather: bool = True  # the weather at the left of the bar
+    weather_city: str = ""  # "" = worked out from the internet connection
     widgets: list[WidgetConfig] = field(default_factory=list)
 
     def widget(self, widget_id: str) -> WidgetConfig | None:
@@ -94,6 +97,9 @@ class Config:
             "replace_taskbar": self.replace_taskbar,
             "opacity": self.opacity,
             "radius": self.radius,
+            "tray_icons": self.tray_icons,
+            "weather": self.weather,
+            "weather_city": self.weather_city,
             "widgets": [w.to_dict() for w in self.widgets],
         }
 
@@ -122,6 +128,9 @@ class Config:
             replace_taskbar=data.get("replace_taskbar") is not False,
             opacity=_number(data.get("opacity"), float, 0.1, 0.95),
             radius=_number(data.get("radius"), int, 0, 40),
+            tray_icons=data.get("tray_icons") is not False,
+            weather=data.get("weather") is not False,
+            weather_city=str(data["weather_city"])[:80] if isinstance(data.get("weather_city"), str) else "",
             widgets=widgets,
         )
 

@@ -140,6 +140,9 @@ class NoDesktop:
     def taskbar_windows(self) -> list[int]:
         return []
 
+    def broadcast_taskbar_created(self) -> None:
+        pass
+
     def set_ghost(self, hwnd: int, enabled: bool) -> None:
         pass
 
@@ -350,8 +353,14 @@ class Win32Desktop:
                 current = self._find(None, current, class_name)
                 if not current:
                     break
-                found.append(current)
+                if self._pid(current) != self._own_pid:  # Lienzo's own tray window has the same class
+                    found.append(current)
         return found
+
+    def broadcast_taskbar_created(self) -> None:
+        from .tray_win32 import broadcast_taskbar_created
+
+        broadcast_taskbar_created()
 
     def set_ghost(self, hwnd: int, enabled: bool) -> None:
         """Make a window invisible and let clicks through it (or undo that), without hiding it.

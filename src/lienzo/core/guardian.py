@@ -45,6 +45,7 @@ def restore(desktop) -> None:  # noqa: ANN001
         desktop.show_window(hwnd, True)
     if desktop.windows_shows_icons():
         desktop.show_window(desktop.icons_view(), True)
+    desktop.broadcast_taskbar_created()  # tray icons that were in Lienzo's bar go back to Windows
 
 
 def wait_for_exit(pid: int) -> None:

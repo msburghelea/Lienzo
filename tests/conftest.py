@@ -38,9 +38,22 @@ def hands_off_windows(monkeypatch):
     """
     from lienzo import app as app_module
     from lienzo.core import guardian
+    from lienzo.core import weather as weather_module
     from lienzo.core.desktop import NoDesktop
 
+    def no_network(url):  # noqa: ANN001, ANN202
+        raise OSError("sin red en las pruebas")
+
+    class InlineWeather(app_module.WeatherService):
+        """No background threads in tests: a thread could outlive the test and its patches."""
+
+        def __init__(self, fetch=None, *, threaded=True):  # noqa: ANN001
+            super().__init__(fetch, threaded=False)
+
     started = []
+    monkeypatch.setattr(app_module, "WeatherService", InlineWeather)
     monkeypatch.setattr(app_module, "make_desktop", NoDesktop)
+    monkeypatch.setattr(app_module, "make_tray_host", lambda: None)
     monkeypatch.setattr(guardian, "start", lambda pid: started.append(pid) or True)
+    monkeypatch.setattr(weather_module, "fetch_json", no_network)
     return started

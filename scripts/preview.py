@@ -24,6 +24,14 @@ from lienzo.app import Lienzo  # noqa: E402
 from lienzo.core.config import BACKDROP_TINT, Config  # noqa: E402
 from lienzo.core.desktop import NoDesktop, WindowInfo  # noqa: E402
 from lienzo.core.sysinfo import Snapshot  # noqa: E402
+from lienzo.core.weather import Weather  # noqa: E402
+
+
+class DemoTray:
+    """A notification area with nothing in it: enough to show the ^ button."""
+
+    def icons(self) -> list:
+        return []
 
 TASKBAR = 48
 DEMO_DOCK = ["Brave.lnk", "Discord.lnk", "Steam.lnk", "League of Legends.lnk", "Blender.lnk", "Wallpaper Engine.url", "Alpine"]
@@ -54,7 +62,7 @@ def render(wallpaper: Path, output: Path, *, edit: bool = False, tint: bool = Fa
         raise SystemExit(f"No se puede abrir {wallpaper}")
     width, height = image.width(), image.height()
 
-    config = Config(style=style)
+    config = Config(style=style, weather=False)  # no downloads: a fixed weather is drawn below
     if tint:
         config.backdrop = BACKDROP_TINT
     lienzo = Lienzo(
@@ -76,6 +84,9 @@ def render(wallpaper: Path, output: Path, *, edit: bool = False, tint: bool = Fa
         dock.set_desktop(demo)
         dock._poll.stop()
         dock.set_strip(QRect(0, height - TASKBAR, width, TASKBAR))
+        dock.set_tray_host(DemoTray())
+        dock.set_weather(Weather(8.4, 0, False, "Madrid"))
+        dock.status_button.network, dock.status_button.power = "wifi", None
         dock.refresh_windows()
         dock.clock_button._now = lambda: datetime(2026, 12, 10, 21, 10)
         dock.clock_button.refresh()

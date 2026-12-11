@@ -34,10 +34,12 @@ from .core.palette import extract_palette
 from .core.paths import special_folder
 from .core.shortcuts import launch
 from .core.style import BARE, GLASS, STYLES, Theme, get_style, resolve
+from .core.tray_win32 import make_tray_host
 from .core.windows import coverage, visible_window_rects
 from .ui import fonts
 from .ui.backdrop import Backdrop, blur, grab_screen, sample
 from .ui.desktop_layer import DesktopLayer
+from .ui.weather_service import WeatherService
 from .ui.menu import round_corners, stylesheet
 from .ui.panel import WidgetWindow
 from .ui.widgets.clock import ClockWidget
@@ -70,6 +72,9 @@ class Lienzo(QObject):
         grab: Callable[[], QImage | None] = grab_screen,
         window_rects: Callable[[], list[Rect]] = visible_window_rects,
         desktop=None,  # noqa: ANN001  (Win32Desktop, NoDesktop or a fake in tests)
+        tray_host_factory=None,  # noqa: ANN001  (builds the notification area host; tests pass a fake)
+        weather_fetch=None,  # noqa: ANN001  (downloads JSON for the weather; None = the real one)
+        weather_threaded: bool = True,
         tray: bool = True,
         start_delay_ms: int = 0,
     ) -> None:
@@ -84,9 +89,14 @@ class Lienzo(QObject):
         self.layer = DesktopLayer(desktop if desktop is not None else make_desktop(), self)
         self.layer.raised_changed.connect(self._on_desktop_raised)
         self.layer.peek_changed.connect(lambda _peeking: self._place_bar())
+        self._tray_host_factory = tray_host_factory
         self._guarded = False
         self._warned_no_strip = False
         self.wallpaper_palette = None  # what the last look at the desktop gave, whatever the colour mode
+        self.tray_host = None  # Lienzo's own notification area, while it replaces the Windows taskbar
+        self._tray_timer = QTimer(self, interval=1000, timeout=self._tend_tray)
+        self.weather = WeatherService(weather_fetch, threaded=weather_threaded)
+        self.weather.updated.connect(lambda _weather: (self._place_bar(), self._sync_panel()))
         self.panel = None  # the control panel, created the first time it is opened
         self.widgets: dict[str, WidgetWindow] = {}
         self.backdrop: Backdrop | None = None
@@ -137,6 +147,9 @@ class Lienzo(QObject):
         self.layer.start()
         self._start_guardian()
         self.layer.set_replace_taskbar(self.config.replace_taskbar)
+        self._update_tray_host()
+        if self.config.weather:
+            self.weather.start(self.config.weather_city)
         # before the screenshot, so the blur behind the glass has no icons in it
         self.layer.set_hide_icons(self.config.hide_icons, wait=True)
         self._capture()
@@ -204,15 +217,74 @@ class Lienzo(QObject):
             self._warned_no_strip = True
             log.warning("La barra de Windows no reserva espacio abajo (¿ocultar automáticamente o en un lateral?): el dock queda flotante")
         dock.set_strip(strip)
+        dock.set_tray_host(self.tray_host if strip is not None else None)
+        dock.set_weather(self.weather.weather if self.config.weather else None)
         dock.set_edit_mode(self.edit_mode)  # only takes effect while it floats
         cfg = self.config.widget(DOCK)
         dock.setVisible(bool(cfg and cfg.visible) and not self.layer.peeking)
+
+    # ------------------------------------------------------------------ tray
+    def _update_tray_host(self) -> None:
+        """Lienzo hosts the tray icons while it replaces the Windows taskbar (and the user wants them)."""
+        wanted = self.config.tray_icons and self.layer.taskbar_hidden and self.started
+        if wanted and self.tray_host is None:
+            factory = self._tray_host_factory or make_tray_host
+            host = factory()
+            if host is not None and host.start():
+                host.on_change = lambda: QTimer.singleShot(0, self._tray_changed)  # never repaint inside a Windows message
+                self.tray_host = host
+                self._tray_timer.start()
+        elif not wanted and self.tray_host is not None:
+            self._tray_timer.stop()
+            self.tray_host.stop()  # the icons go back to the Windows taskbar
+            self.tray_host = None
+        self._place_bar()
+
+    def _tray_changed(self) -> None:
+        dock = self.widgets.get(DOCK)
+        if dock is not None and isinstance(dock, DockWidget):
+            dock.tray_changed()
+
+    def _tend_tray(self) -> None:
+        if self.tray_host is None:
+            return
+        self.tray_host.keep_on_top()
+        self.tray_host.tidy()
+        dock = self.widgets.get(DOCK)
+        if dock is not None and dock.isVisible():
+            self.tray_host.anchor = dock.tray_anchor()
+
+    def set_tray_icons(self, enabled: bool) -> None:
+        self.config.tray_icons = enabled
+        self._update_tray_host()
+        self._sync_menu()
+        self.save()
+
+    # ---------------------------------------------------------------- weather
+    def set_weather_enabled(self, enabled: bool) -> None:
+        self.config.weather = enabled
+        if enabled:
+            self.weather.start(self.config.weather_city)
+        else:
+            self.weather.stop()
+        self._place_bar()
+        self._sync_menu()
+        self.save()
+
+    def set_weather_city(self, city: str) -> None:
+        city = city.strip()[:80]
+        if city == self.config.weather_city:
+            return
+        self.config.weather_city = city
+        if self.config.weather:
+            self.weather.set_city(city)
+        self.save()
 
     def set_replace_taskbar(self, enabled: bool) -> None:
         self.config.replace_taskbar = enabled
         self._start_guardian()
         self.layer.set_replace_taskbar(enabled)
-        self._place_bar()
+        self._update_tray_host()
         self._sync_menu()
         self.save()
         QTimer.singleShot(400, self.recapture)  # what is behind the bar has changed
@@ -370,7 +442,7 @@ class Lienzo(QObject):
         self.layer.attach(widget)
         if isinstance(widget, DockWidget):
             widget.set_desktop(self.layer.api)
-            widget.peek_requested.connect(self.layer.peek_taskbar)
+            widget.menu_requested.connect(self._show_menu_at)
             self._place_bar()
         widget.set_theme(self._theme_for(widget), self.backdrop)  # now that it is in its place
         return widget
@@ -571,8 +643,17 @@ class Lienzo(QObject):
         except OSError as exc:
             self.notify(f"No se ha podido guardar la configuración: {exc}")
 
+    def _show_menu_at(self, position) -> None:  # noqa: ANN001
+        self.menu.popup(position)
+        self.menu.activateWindow()  # the bar never takes the focus: without this the menu would not close
+
     def shutdown(self) -> None:
-        self.layer.stop()  # gives the Windows icons back
+        self.weather.stop()
+        self._tray_timer.stop()
+        if self.tray_host is not None:
+            self.tray_host.stop()  # tray icons back to Windows
+            self.tray_host = None
+        self.layer.stop()  # gives the Windows taskbar and icons back
         for widget in self.widgets.values():
             if isinstance(widget, NotesWidget):
                 widget.flush()

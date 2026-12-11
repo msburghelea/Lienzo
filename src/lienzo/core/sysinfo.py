@@ -65,3 +65,38 @@ def read() -> Snapshot | None:
         disk_total=int(disk.total),
         disk_name=label,
     )
+
+
+WIFI, CABLE, OFFLINE = "wifi", "cable", "sin-red"
+_WIRELESS_WORDS = ("wi-fi", "wifi", "wlan", "wireless", "inalámbrica", "inalambrica")
+_IGNORED_WORDS = ("loopback", "vethernet", "virtualbox", "vmware", "hyper-v", "bluetooth", "tailscale", "zerotier", "wsl")
+
+
+def network_kind() -> str:
+    """How the computer is connected: Wi-Fi, cable or not at all (from the network adapters that are up)."""
+    if psutil is None:
+        return CABLE
+    try:
+        stats = psutil.net_if_stats()
+    except (OSError, RuntimeError):
+        return CABLE
+    up = [name for name, info in stats.items() if info.isup and not any(w in name.lower() for w in _IGNORED_WORDS)]
+    up = [name for name in up if name.lower() != "lo"]
+    if not up:
+        return OFFLINE
+    if any(any(w in name.lower() for w in _WIRELESS_WORDS) for name in up):
+        return WIFI
+    return CABLE
+
+
+def battery() -> tuple[int, bool] | None:
+    """``(percent, plugged in)``, or ``None`` on a computer without battery."""
+    if psutil is None or not hasattr(psutil, "sensors_battery"):
+        return None
+    try:
+        info = psutil.sensors_battery()
+    except (OSError, RuntimeError, NotImplementedError):
+        return None
+    if info is None:
+        return None
+    return max(0, min(100, round(info.percent))), bool(info.power_plugged)

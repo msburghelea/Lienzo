@@ -94,6 +94,9 @@ class FakeDesktop:
     def taskbar_windows(self) -> list[int]:
         return [self.TASKBAR]
 
+    def broadcast_taskbar_created(self) -> None:
+        self.broadcasts = getattr(self, "broadcasts", 0) + 1
+
     def set_ghost(self, hwnd: int, enabled: bool) -> None:
         (self.ghosts.add if enabled else self.ghosts.discard)(hwnd)
 
@@ -146,3 +149,41 @@ class FakeDesktop:
             self.normal.append(hwnd)
         else:
             self.normal.insert(self.normal.index(self.HOST), hwnd)
+
+
+class FakeTrayHost:
+    """Stands in for the Windows notification area host."""
+
+    def __init__(self, icons=None) -> None:  # noqa: ANN001
+        from lienzo.core.tray import TrayModel
+
+        self.model = TrayModel()
+        self.on_change = lambda: None
+        self.anchor = (0, 0, 0, 0)
+        self.started = False
+        self.stopped = 0
+        self.clicks: list = []
+        self.kept_on_top = 0
+        self.tidied = 0
+        for icon in icons or []:
+            self.model.apply(icon)
+
+    def start(self) -> bool:
+        self.started = True
+        return True
+
+    def stop(self) -> None:
+        self.started = False
+        self.stopped += 1
+
+    def keep_on_top(self) -> None:
+        self.kept_on_top += 1
+
+    def tidy(self) -> None:
+        self.tidied += 1
+
+    def icons(self) -> list:
+        return self.model.visible()
+
+    def click(self, icon, button, x, y) -> None:  # noqa: ANN001
+        self.clicks.append((icon.key, button, x, y))

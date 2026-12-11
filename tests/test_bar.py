@@ -16,6 +16,7 @@ from lienzo.core.config import Config, WidgetConfig, load_config, save_config
 from lienzo.core.desktop import VK_LWIN, NoDesktop, WindowInfo
 from lienzo.core.layouts import CLOCK, DOCK, SIZES, default_layout
 from lienzo.core.shortcuts import desktop_items
+from lienzo.core.weather import Weather
 from lienzo.core.taskbar import (
     ACTIVATE,
     LAUNCH,
@@ -318,7 +319,8 @@ def test_floating_dock_has_no_taskbar_parts(make_dock):
     dock = make_dock()
     assert not dock.replacing_taskbar and dock.height() == SIZES[DOCK][1]
     assert not dock.desktop_button.isHidden()
-    for part in (dock.start_button, dock.settings_button, dock.clock_button, dock.peek_button, dock.show_desktop_button, dock.right_separator):
+    for part in (dock.start_button, dock.search_button, dock.task_view_button, dock.tray_button, dock.status_button,
+                 dock.clock_button, dock.show_desktop_button, dock.right_separator, dock.weather_button):
         assert part.isHidden()
     assert names(dock) == ["Brave", "Discord"]
     assert dock._row.sizeHint().width() <= dock.width()
@@ -384,19 +386,22 @@ def test_taskbar_buttons_send_the_windows_shortcuts(make_dock, desktop):
     dock.show()
     dock.set_desktop(desktop)
     dock.set_strip(STRIP)
-    peeks = []
-    dock.peek_requested.connect(lambda: peeks.append(1))
-    QTest.mouseClick(dock.start_button, Qt.LeftButton)
-    QTest.mouseClick(dock.settings_button, Qt.LeftButton)
-    QTest.mouseClick(dock.clock_button, Qt.LeftButton)
-    QTest.mouseClick(dock.peek_button, Qt.LeftButton)
-    assert desktop.keys == [(VK_LWIN,), (VK_LWIN, 0x41), (VK_LWIN, 0x4E)]  # Start, Win+A, Win+N
-    assert peeks == [1]
-    QTest.mouseClick(dock.show_desktop_button, Qt.LeftButton)
-    assert desktop.keys.pop() == (VK_LWIN, 0x44)  # Win+D: minimise everything, show the desktop
+    dock.set_weather(Weather(8.4, 0, False, "Madrid"))
+    for button in (dock.start_button, dock.search_button, dock.task_view_button, dock.status_button,
+                   dock.clock_button, dock.show_desktop_button, dock.weather_button):
+        QTest.mouseClick(button, Qt.LeftButton)
+    assert desktop.keys == [
+        (VK_LWIN,),  # Start
+        (VK_LWIN, 0x53),  # Win+S: search
+        (VK_LWIN, 0x09),  # Win+Tab: task view
+        (VK_LWIN, 0x41),  # Win+A: quick settings (network, sound, battery)
+        (VK_LWIN, 0x4E),  # Win+N: notifications and calendar
+        (VK_LWIN, 0x44),  # Win+D: minimise everything, show the desktop
+        (VK_LWIN, 0x57),  # Win+W: the widgets board, as the weather of Windows does
+    ]
     QTest.mousePress(dock.start_button, Qt.LeftButton)  # press, slide away, release: nothing
     QTest.mouseRelease(dock.start_button, Qt.LeftButton, Qt.NoModifier, QPoint(-30, -30))
-    assert len(desktop.keys) == 3
+    assert len(desktop.keys) == 7
 
 
 def test_as_taskbar_the_bar_sits_in_the_strip(make_dock):
@@ -409,10 +414,12 @@ def test_as_taskbar_the_bar_sits_in_the_strip(make_dock):
     assert STRIP.contains(dock.geometry())
     assert abs(dock.geometry().center().x() - STRIP.center().x()) <= 1
     assert dock.height() == 42 and dock.metrics.icon == 28
-    for part in (dock.start_button, dock.settings_button, dock.clock_button, dock.peek_button, dock.show_desktop_button):
+    for part in (dock.start_button, dock.search_button, dock.task_view_button, dock.status_button,
+                 dock.clock_button, dock.show_desktop_button):
         assert not part.isHidden() and part.height() <= dock.height()
+    assert dock.tray_button.isHidden() and dock.weather_button.isHidden()  # no tray host, no weather yet
     dock._row.activate()
-    assert dock.show_desktop_button.x() > dock.peek_button.x()  # the last thing on the right
+    assert dock.show_desktop_button.x() > dock.clock_button.x() > dock.status_button.x()  # the right corner, in order
     assert dock._row.sizeHint().width() <= dock.width()
     assert (dock.cfg.x, dock.cfg.y) == floating  # the floating position is remembered, not overwritten
 
@@ -654,13 +661,11 @@ def test_app_takes_the_place_of_the_windows_taskbar(make, desktop, hands_off_win
     assert desktop.visible[desktop.TASKBAR]
 
 
-def test_peek_swaps_the_two_bars(make, desktop):
+def test_the_bar_no_longer_offers_the_windows_taskbar(make, desktop):
     lienzo = make()
     dock = lienzo.widgets[DOCK]
-    dock.peek_requested.emit()
-    assert desktop.visible[desktop.TASKBAR] and not dock.isVisible()
-    lienzo.layer.end_peek()
-    assert not desktop.visible[desktop.TASKBAR] and dock.isVisible() and dock.replacing_taskbar
+    assert not hasattr(dock, "peek_button") and not hasattr(dock, "peek_requested")
+    assert not desktop.visible[desktop.TASKBAR]
 
 
 def test_replacement_can_be_turned_off_from_the_tray(make, desktop):

@@ -11,7 +11,7 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 - **Reloj y fecha**, **monitor del sistema** (procesador, memoria y disco) y **notas** que se guardan solas.
 - **Cuatro estilos** que se cambian con un clic y conservan tus colores: cristal oscuro, cristal claro, tipográfico (sin panel) y bento sólido.
 - **Panel de control.** Activa o quita módulos, elige estilo y acento, y ajusta la opacidad del cristal y el redondeo con efecto inmediato.
-- **Una barra propia en lugar de la de Windows.** Oculta la barra de tareas y ocupa su sitio: Inicio, tus apps ancladas, los programas abiertos (con marca en el que estás usando), ajustes rápidos, hora y notificaciones. Con el escritorio a la vista es una píldora flotante; con un programa maximizado se convierte en una banda de lado a lado.
+- **Una barra propia en lugar de la de Windows**, con todo lo que tenía: el tiempo, Inicio, búsqueda, vista de tareas, tus apps ancladas, los programas abiertos (con marca en el que estás usando), los iconos de la bandeja (Discord, Steam…), red, sonido y batería, hora y notificaciones, y minimizar todo. Con el escritorio a la vista es una píldora flotante; con un programa maximizado, una banda de lado a lado.
 - **El escritorio en mini.** Un botón de la barra abre un panel con todo lo que hay en tu escritorio.
 - **Colores del fondo.** Al arrancar mira tu escritorio, saca el color más vivo como acento y tiñe el cristal con el tono de las sombras. Funciona con fondos animados de Wallpaper Engine porque lee lo que se ve en pantalla, no el archivo del fondo.
 - **Legibilidad automática.** Si el fondo es muy claro, el cristal se vuelve más denso hasta que el texto se lee bien (contraste 6:1 o más).
@@ -64,7 +64,9 @@ En el menú rápido:
 | Abrir otra ventana de la misma app | Clic con la rueda |
 | Anclar, quitar o cerrar | Clic derecho |
 | Añadir una app, carpeta o archivo | Arrástralo a la barra |
-| Ver los iconos de la bandeja de Windows | La flecha muestra la barra de Windows unos segundos |
+| Iconos de la bandeja (Discord, Steam…) | La flecha ^: clic y clic derecho funcionan como en Windows |
+| Red, sonido y batería | Abre los ajustes rápidos de Windows |
+| El menú de Lienzo | Clic derecho en un hueco de la barra |
 | Minimizar todo y ver el escritorio | El último botón de la derecha (como Win + D) |
 
 La primera vez se llena con los accesos directos de tu escritorio.
@@ -79,6 +81,14 @@ Si Lienzo se cierra de golpe, un segundo proceso mínimo (el «guardián») devu
 4. Calcula el contraste del texto contra la zona más clara del fondo y, si no llega, sube la opacidad del cristal.
 
 Si al arrancar hay ventanas tapando el escritorio, usa cristal liso y espera: en cuanto el escritorio queda libre, toma la captura y activa el desenfoque.
+
+## Cómo consigue los iconos de la bandeja
+
+Los programas ponen su icono junto al reloj con `Shell_NotifyIcon`, y Windows se lo entrega a la primera ventana de clase `Shell_TrayWnd` que encuentra: normalmente, la barra de Windows. Lienzo crea una ventana invisible con esa clase, se coloca delante y avisa a todos los programas de que «la barra se ha creado de nuevo» (`TaskbarCreated`); cada uno vuelve a registrar su icono, ahora en Lienzo. Los clics se reenvían al programa igual que lo haría Windows, y las preguntas que no son de iconos se pasan a la barra real. Al salir, Lienzo vuelve a avisar y los iconos regresan a Windows. Es la técnica que usan otras barras alternativas como RetroBar.
+
+## El tiempo
+
+Viene de [Open-Meteo](https://open-meteo.com), gratis y sin cuenta, y se actualiza cada 20 minutos. Si no escribes una ciudad en el panel de control, Lienzo calcula una ubicación aproximada a partir de tu conexión con [ipapi.co](https://ipapi.co).
 
 ## Cómo sobrevive a «Mostrar escritorio»
 
@@ -99,11 +109,15 @@ src/lienzo/
     windows.py   ventanas que tapan el escritorio
     desktop.py   llamadas a Windows: ventanas, iconos, barra de tareas, «Mostrar escritorio»
     taskbar.py   apps ancladas + programas abiertos = iconos de la barra; qué hace un clic
+    tray.py      el protocolo de la bandeja: mensajes, iconos, clics
+    tray_win32.py  la ventana Shell_TrayWnd de Lienzo
+    weather.py   el tiempo de Open-Meteo
     guardian.py  proceso que devuelve la barra y los iconos de Windows si Lienzo muere
   ui/
     backdrop.py  captura, desenfoque y muestreo
     desktop_layer.py  mantiene los widgets en el escritorio; oculta iconos y barra de Windows
     desktop_popup.py  el escritorio en mini
+    tray_popup.py  los iconos de la bandeja
     control_panel.py  el panel de control; controls.py, sus interruptores y miniaturas
     panel.py     la ventana de cristal y el modo edición
     widgets/     reloj, sistema, notas y la barra
@@ -124,7 +138,7 @@ La tipografía de los números es [Space Grotesk](https://github.com/floriankars
 pytest
 ```
 
-194 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas y los programas abiertos. Las pruebas nunca tocan tu escritorio real.
+229 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas y los programas abiertos. Las pruebas nunca tocan tu escritorio real.
 
 Para ver cómo quedaría con un fondo concreto sin abrir nada:
 
@@ -135,7 +149,7 @@ python scripts/preview.py mi-fondo.jpg resultado.png
 ## Hoja de ruta
 
 - [x] **0.1** Motor de widgets, estilo cristal, colores del fondo, reloj, sistema, notas y la barra que sustituye a la de Windows
-- [ ] **0.2** ~~Estilos tipográfico, bento y cristal claro~~ y ~~panel de control~~ (hechos), portales de carpetas, iconos de la bandeja en la barra
+- [ ] **0.2** ~~Estilos tipográfico, bento y cristal claro~~, ~~panel de control~~ y ~~barra completa: bandeja, tiempo, búsqueda~~ (hechos), portales de carpetas
 - [ ] **0.3** Estilo distinto por widget y «crea tu estilo»
 - [ ] **0.4** Más widgets: tiempo, calendario, portapapeles, búsqueda rápida…
 - [ ] **0.5** Vista previa de carpetas con Ctrl + clic
@@ -145,7 +159,8 @@ python scripts/preview.py mi-fondo.jpg resultado.png
 
 - Usa la pantalla principal para los colores y el desenfoque.
 - El desenfoque es una foto del fondo: con fondos animados no se mueve con ellos.
-- Los iconos de la bandeja de Windows (junto al reloj) todavía no están en la barra de Lienzo: se llega a ellos con la flecha que muestra la barra de Windows.
+- Los iconos de sistema de Windows 11 (red, sonido, batería) no son de la bandeja: Lienzo los dibuja por su cuenta y abre los ajustes rápidos, pero no muestra el nivel de volumen.
+- Un programa que no atienda el aviso `TaskbarCreated` no pondrá su icono en Lienzo hasta que se reinicie.
 - Las apps de la Tienda de Windows aparecen agrupadas en un solo icono.
 - Con varios monitores, la barra solo está en el principal.
 

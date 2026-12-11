@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -183,6 +184,26 @@ class ControlPanel(QWidget):
         layout.addWidget(self._row("Sustituir la barra de Windows", "La barra de Lienzo ocupa su sitio mientras está abierto", self.taskbar_switch))
         layout.addWidget(self._row("Ocultar los iconos de Windows", "Vuelven al salir de Lienzo", self.icons_switch))
 
+        self._section(layout, "Barra")
+        self.tray_switch = self._switch(app.set_tray_icons)
+        layout.addWidget(self._row(
+            "Iconos de la bandeja en la barra",
+            "Discord, Steam, NVIDIA… junto al reloj, como en Windows. Si algo falla, apágalo aquí.",
+            self.tray_switch,
+        ))  # fmt: skip
+        self.weather_switch = self._switch(app.set_weather_enabled)
+        layout.addWidget(self._row("El tiempo en la barra", "De Open-Meteo, cada 20 minutos", self.weather_switch))
+        self.city_edit = QLineEdit()
+        self.city_edit.setObjectName("field")
+        self.city_edit.setPlaceholderText("Automática, según tu conexión")
+        self.city_edit.setFixedWidth(240)
+        self.city_edit.setMaxLength(80)
+        self.city_edit.editingFinished.connect(lambda: None if self._syncing else app.set_weather_city(self.city_edit.text()))
+        self.weather_status = self._label("", "dim")
+        city_row = self._row("Ciudad para el tiempo", "", self.city_edit)
+        city_row.layout().itemAt(0).layout().addWidget(self.weather_status)
+        layout.addWidget(city_row)
+
         self._section(layout, "Colocación")
         buttons = QHBoxLayout()
         self.edit_button = self._button("Mover widgets", lambda: app.set_edit_mode(not app.edit_mode), primary=True)
@@ -309,6 +330,13 @@ class ControlPanel(QWidget):
             self.icons_switch.setChecked(config.hide_icons and windows)
             self.taskbar_switch.setEnabled(windows)
             self.icons_switch.setEnabled(windows)
+            self.tray_switch.setChecked(config.tray_icons and windows)
+            self.tray_switch.setEnabled(windows and config.replace_taskbar)
+            self.weather_switch.setChecked(config.weather)
+            if not self.city_edit.hasFocus():
+                self.city_edit.setText(config.weather_city)
+            self.city_edit.setEnabled(config.weather)
+            self.weather_status.setText(self._weather_text())
             self.edit_button.setText("Terminar de mover" if app.edit_mode else "Mover widgets")
 
             for style_id, card in self.style_cards.items():
@@ -348,6 +376,17 @@ class ControlPanel(QWidget):
         finally:
             self._syncing = False
         self.restyle()
+
+    def _weather_text(self) -> str:
+        service = self.lienzo.weather
+        if not self.lienzo.config.weather:
+            return "Apagado"
+        if service.weather is not None:
+            place = service.weather.place or "tu zona"
+            return f"Ahora en {place}: {service.weather.degrees}, {service.weather.text.lower()}"
+        if service.problem:
+            return service.problem
+        return "Buscando…"
 
     def _status_text(self) -> str:
         visible = sum(1 for w in self.lienzo.config.widgets if w.visible)
@@ -401,6 +440,9 @@ class ControlPanel(QWidget):
             QPushButton#primary:hover {{ background: {css(mix(accent, (255, 255, 255), 0.12))}; }}
             QPushButton#secondary {{ background: {css(text, 0.09)}; color: {css(text)}; border: none; border-radius: 9px; padding: 8px 14px; }}
             QPushButton#secondary:hover {{ background: {css(text, 0.16)}; }}
+            QLineEdit#field {{ background: {css(text, 0.08)}; color: {css(text)}; border: 1px solid {css(text, 0.14)}; border-radius: 8px; padding: 6px 10px; font-size: 13px; selection-background-color: {css(accent)}; selection-color: {css(on_accent)}; }}
+            QLineEdit#field:focus {{ border-color: {css(accent)}; }}
+            QLineEdit#field:disabled {{ color: {css(text, 0.4)}; }}
             QPushButton:disabled {{ color: {css(text, 0.35)}; background: {css(text, 0.04)}; }}
             QSlider::groove:horizontal {{ height: 4px; background: {css(text, 0.16)}; border-radius: 2px; }}
             QSlider::sub-page:horizontal {{ background: {css(accent)}; border-radius: 2px; }}
