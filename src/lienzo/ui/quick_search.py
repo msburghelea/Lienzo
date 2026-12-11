@@ -19,6 +19,7 @@ from ..core.style import Theme
 from . import fonts
 from .icons import pixmap_for
 from .painting import css
+from .foreground import GraceMixin, bring_to_front
 from .panel import paint_glass
 
 log = logging.getLogger("lienzo")
@@ -28,7 +29,7 @@ WIDTH = 640
 KIND_NAMES = {PROGRAM: "Programa", FILE: "Archivo", FOLDER: "Carpeta", WEB: "Web", RESULT: "Resultado · Intro para copiarlo"}
 
 
-class QuickSearch(QWidget):
+class QuickSearch(GraceMixin, QWidget):
     """The box. ``sources`` gives the folders and the extra paths to index (called when it opens)."""
 
     launched = Signal(str)  # what was opened (for messages)
@@ -140,9 +141,13 @@ class QuickSearch(QWidget):
         screen = QGuiApplication.primaryScreen().availableGeometry()
         self.move(screen.x() + (screen.width() - self.width()) // 2, screen.y() + screen.height() // 5)
         self.show()
-        self.raise_()
-        self.activateWindow()
+        self.start_grace()
+        bring_to_front(self)
         self.field.setFocus()
+
+    def close_if_outside(self, point) -> None:  # noqa: ANN001
+        if self.isVisible() and not self.frameGeometry().contains(point):
+            self.hide()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802, ANN001
         if watched is self.field and event.type() == QEvent.KeyPress:
@@ -160,7 +165,7 @@ class QuickSearch(QWidget):
         return super().eventFilter(watched, event)
 
     def event(self, event) -> bool:  # noqa: ANN001
-        if event.type() == QEvent.WindowDeactivate:
+        if event.type() == QEvent.WindowDeactivate and not self.in_grace():
             self.hide()
         return super().event(event)
 

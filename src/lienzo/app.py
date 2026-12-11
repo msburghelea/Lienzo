@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 import logging
 import os
 import sys
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QColorDialog, QMenu, QSystemTrayIcon
 
 from . import __version__
 from .core import autostart, guardian, trash
+from .core.config import real_config_dir
 from .core.config import (
     BACKDROP_BLUR,
     BACKDROP_TINT,
@@ -48,6 +50,11 @@ from .core.layouts import (
     free_spot,
     portal_spot,
 )
+from .core.templates import BUILTIN as BUILTIN_TEMPLATES
+from .core.templates import USER_PREFIX as TEMPLATE_PREFIX
+from .core.templates import Template, arrange
+from .core.templates import from_dict as template_from_dict
+from .core.templates import to_dict as template_to_dict
 from .core.navigation import (
     CORNERS,
     NAV_STYLES,
@@ -232,7 +239,9 @@ class Lienzo(QObject):
         self._retry_timer.start()
         self.save()
         if self.first_run:
-            self.notify("Tus widgets ya están en el escritorio. Haz clic en este icono para abrir el panel de control.")
+            self.notify("Bienvenido a Lienzo: elige una plantilla para empezar, o quédate con este escritorio.")
+            if self.tray is not None:  # the real app (tests run without a tray and without opening windows)
+                QTimer.singleShot(800, lambda: self.open_panel("plantillas"))
 
     def area(self) -> Rect:
         if self._area is not None:
@@ -384,8 +393,7 @@ class Lienzo(QObject):
         manager = self._hotkey_manager()
         if manager is not None:
             if enabled:
-                if not manager.set("buscar", self.config.search_hotkey, self.toggle_quick_search):
-                    self.notify(f"{hotkey_name(self.config.search_hotkey)} ya lo usa otro programa: elige otro atajo en Panel → Sistema")
+                self._take_hotkey("buscar", self.config.search_hotkey, self.toggle_quick_search, "la búsqueda rápida")
             else:
                 manager.remove("buscar")
         self._sync_menu()
@@ -465,6 +473,7 @@ class Lienzo(QObject):
             for other in self.navigators.values():
                 other.close()
             navigator.open_menu(self.menu_sections(), point)
+            log.info("Menú abierto (%s)", self.config.nav_style)
 
     # kept for the old name of the setting (the wheel was the first shape of the menu)
     toggle_wheel = toggle_menu
@@ -475,8 +484,7 @@ class Lienzo(QObject):
         manager = self._hotkey_manager()
         if manager is not None:
             if enabled:
-                if not manager.set("rueda", self.config.wheel_hotkey, self.toggle_menu):
-                    self.notify(f"{hotkey_name(self.config.wheel_hotkey)} ya lo usa otro programa: elige otro atajo para el menú")
+                self._take_hotkey("rueda", self.config.wheel_hotkey, self.toggle_menu, "el menú")
             else:
                 manager.remove("rueda")
         self._update_corner()
@@ -521,10 +529,24 @@ class Lienzo(QObject):
         if corner_hit((pos.x(), pos.y()), (g.x(), g.y(), g.width(), g.height()), self.config.hot_corner):
             self._corner_ticks += 1
             if self._corner_ticks == 2 and not self.navigator().isVisible():
+                log.info("Esquina activa: se abre el menú")
                 inset = QPoint(260 if "izquierda" in self.config.hot_corner else -260, 260 if "arriba" in self.config.hot_corner else -260)
                 self.toggle_menu(pos + inset)
         else:
             self._corner_ticks = 0
+
+    def _take_hotkey(self, name: str, key: str, callback, what: str) -> None:  # noqa: ANN001
+        manager = self.hotkeys
+        if not manager.set(name, key, callback, fallback=True):
+            self.notify(f"{hotkey_name(key)} ya lo usa otro programa y no queda otro libre para {what}: elige uno en Panel → Sistema")
+        elif manager.active(name) not in (None, key):
+            self.notify(f"{hotkey_name(key)} lo usa otro programa: {what} se abre con {hotkey_name(manager.active(name))}")
+
+    def hotkey_in_use(self, name: str, wanted: str) -> str:
+        """The shortcut that really opens ``name`` (it may differ from ``wanted`` if that one was taken)."""
+        if self.hotkeys is None:
+            return wanted
+        return self.hotkeys.active(name) or "ninguno"
 
     def hotkey_failed(self, name: str) -> bool:
         return self.hotkeys is not None and name in self.hotkeys.failed
@@ -578,22 +600,24 @@ class Lienzo(QObject):
         """The folder preview gesture, in Lienzo's views and (on Windows) in Explorer and the desktop."""
         self.config.peek = enabled
         FolderView.peek_gesture = self._peek_gesture()
-        if enabled and self.peek_service is None:
-            service = PeekService(self._peek_gesture, self._desktop_folders, watcher_factory=make_mouse_watcher)
-            if service.start():
-                service.requested.connect(self.show_peek)
-                service.pressed.connect(self._peek_pressed)
-                self.peek_service = service
-                log.info("Vista previa de carpetas: también en el Explorador y el escritorio")
-        elif not enabled:
-            if self.peek_service is not None:
-                self.peek_service.stop()
-                self.peek_service = None
+        self._start_mouse_watch()  # also closes menus on clicks elsewhere, so it runs even without the preview
+        if not enabled:
             for popup in list(self.peek_popups):
                 popup.close()
         self._sync_menu()
         if save:
             self.save()
+
+    def _start_mouse_watch(self) -> None:
+        """The low-level mouse watcher (Windows): the preview gesture, and clicks outside Lienzo's menus."""
+        if self.peek_service is not None:
+            return
+        service = PeekService(self._peek_gesture, self._desktop_folders, watcher_factory=make_mouse_watcher)
+        if service.start():
+            service.requested.connect(self.show_peek)
+            service.pressed.connect(self._peek_pressed)
+            self.peek_service = service
+            log.info("Vigilancia del ratón activa (vista previa de carpetas y cierre de menús)")
 
     def set_peek_gesture(self, gesture: str) -> None:
         self.config.peek_gesture = valid_gesture(gesture)
@@ -641,8 +665,13 @@ class Lienzo(QObject):
             self._close_peeks()
 
     def _peek_pressed(self, where: QPoint) -> None:
+        """A click anywhere: whatever of Lienzo is floating and was not clicked, closes."""
         if self._peek_under(where) is None:
             self._close_peeks()
+        for navigator in self.navigators.values():
+            navigator.close_if_outside(where)
+        if self.quick_search is not None:
+            self.quick_search.close_if_outside(where)
 
     # ---------------------------------------------------------------- weather
     def set_weather_enabled(self, enabled: bool) -> None:
@@ -1004,6 +1033,112 @@ class Lienzo(QObject):
             return
         self.set_widget_visible(DESKTOP, not cfg.visible)
 
+    # -------------------------------------------------------------- templates
+    def templates(self) -> list[Template]:
+        """Lienzo's templates, then the user's own."""
+        own = [t for t in (template_from_dict(raw) for raw in self.config.user_templates) if t is not None]
+        return [*BUILTIN_TEMPLATES, *own]
+
+    def template(self, template_id: str) -> Template | None:
+        return next((t for t in self.templates() if t.id == template_id), None)
+
+    def _snapshot(self) -> dict:
+        return {
+            "style": self.config.style, "nav_style": self.config.nav_style, "dim": self.config.dim_with_apps,
+            "widgets": {w.id: (w.visible, w.x, w.y) for w in self.config.widgets},
+        }  # fmt: skip
+
+    def _sizes(self) -> dict[str, tuple[int, int]]:
+        sizes = dict(SIZES)
+        for kind, widget in self.widgets.items():
+            if kind in sizes:
+                sizes[kind] = (widget.width(), widget.height())  # the desktop window may have been resized
+        return sizes
+
+    def apply_template(self, template_id: str) -> bool:
+        """Style, widgets and their places from a template. ``undo_template`` puts the desktop back."""
+        template = self.template(template_id)
+        if template is None:
+            return False
+        self._before_template = self._snapshot()
+        places = template.places or arrange(template.widgets, self.area(), self._sizes())
+        for kind in (*KINDS, *CATALOG):
+            if kind == DOCK:
+                continue
+            wanted = kind in template.widgets
+            cfg = self.config.widget(kind)
+            if cfg is None and wanted:
+                cfg = self._add_catalog_widget(kind) if kind in CATALOG else None
+            if cfg is None:
+                continue
+            if wanted and kind in places:
+                cfg.x, cfg.y = places[kind]
+                widget = self.widgets.get(kind)
+                if widget is not None:
+                    widget.move(cfg.x, cfg.y)
+            if cfg.visible != wanted or (wanted and kind not in self.widgets):
+                self.set_widget_visible(kind, wanted)
+        if self.config.style_exists(template.style):
+            self.set_style(template.style)
+        self.set_nav_style(template.nav_style)
+        self.set_dim_with_apps(template.dim_with_apps)
+        self._apply_theme()
+        QTimer.singleShot(0, self.keep_desktop_on_top)
+        self.save()
+        self.notify(f"Plantilla «{template.name}» aplicada. Si no te gusta: Panel → Plantillas → Deshacer")
+        log.info("Plantilla aplicada: %s", template.id)
+        return True
+
+    def can_undo_template(self) -> bool:
+        return getattr(self, "_before_template", None) is not None
+
+    def undo_template(self) -> None:
+        before = getattr(self, "_before_template", None)
+        if before is None:
+            return
+        self._before_template = None
+        for widget_id, (visible, x, y) in before["widgets"].items():
+            cfg = self.config.widget(widget_id)
+            if cfg is None:
+                continue
+            cfg.x, cfg.y = x, y
+            if widget_id in self.widgets:
+                self.widgets[widget_id].move(x, y)
+            if cfg.visible != visible:
+                self.set_widget_visible(widget_id, visible)
+        for cfg in self.config.widgets:  # widgets the template added
+            if cfg.id not in before["widgets"] and cfg.visible:
+                self.set_widget_visible(cfg.id, False)
+        self.set_style(before["style"])
+        self.set_nav_style(before["nav_style"])
+        self.set_dim_with_apps(before["dim"])
+        self._apply_theme()
+        self.save()
+        self.notify("Escritorio devuelto a como estaba")
+
+    def save_template(self, name: str) -> str:
+        """The desktop as it is now, as a template of the user's. Returns its id."""
+        taken = {raw.get("id") for raw in self.config.user_templates}
+        number = 1
+        while f"{TEMPLATE_PREFIX}{number}" in taken:
+            number += 1
+        shown = [w for w in self.config.widgets if w.visible and w.kind not in (DOCK, PORTAL)]
+        template = Template(
+            id=f"{TEMPLATE_PREFIX}{number}", name=(name.strip() or "Mi escritorio")[:40],
+            description=f"{len(shown)} widgets · {self.style(self.config.style).name}", style=self.config.style,
+            widgets=tuple(w.kind for w in shown), nav_style=self.config.nav_style,
+            places={w.kind: (w.x, w.y) for w in shown}, dim_with_apps=self.config.dim_with_apps,
+        )  # fmt: skip
+        self.config.user_templates.append(template_to_dict(template))
+        self.save()
+        self._sync_panel()
+        return template.id
+
+    def delete_template(self, template_id: str) -> None:
+        self.config.user_templates = [raw for raw in self.config.user_templates if raw.get("id") != template_id]
+        self.save()
+        self._sync_panel()
+
     # ---------------------------------------------------------------- portals
     def portals(self) -> list[WidgetConfig]:
         return [w for w in self.config.widgets if w.kind == PORTAL]
@@ -1191,9 +1326,9 @@ class Lienzo(QObject):
     def _sync_menu(self) -> None:
         """Make the ticks in the menu match the real state."""
         self._edit_action.setChecked(self.edit_mode)
-        key = self.config.search_hotkey
+        key = self.hotkey_in_use("buscar", self.config.search_hotkey)
         self._search_action.setText("Búsqueda rápida" + (f" ({hotkey_name(key)})" if self.config.quick_search and key != "ninguno" else ""))
-        wheel_key = self.config.wheel_hotkey
+        wheel_key = self.hotkey_in_use("rueda", self.config.wheel_hotkey)
         self._wheel_action.setText("Menú de Lienzo" + (f" ({hotkey_name(wheel_key)})" if self.config.wheel and wheel_key != "ninguno" else ""))
         for kind, action in self._widget_actions.items():
             cfg = self.config.widget(kind)
@@ -1271,10 +1406,82 @@ class Lienzo(QObject):
         self.panel.raise_()
         self.panel.activateWindow()
 
-    def open_config_folder(self) -> None:
-        folder = config_dir()
+    # ------------------------------------------------------------ diagnostics
+    def diagnostics(self) -> list[tuple[str, bool | None, str]]:
+        """(what, works?, detail) for every piece that depends on this computer. None: not used here."""
+        import platform
+
+        checks: list[tuple[str, bool | None, str]] = []
+        windows = sys.platform == "win32"
+        checks.append(("Lienzo", True, f"{__version__} · Python {platform.python_version()} · {platform.platform()}"))
+        checks.append(("Configuración", real_config_dir().exists(), str(real_config_dir())))
+        layer = self.layer
+        checks.append(("Capa del escritorio", bool(layer.api.available) if windows else None, layer.api.describe()))
+        for name, label, wanted, enabled in (("buscar", "Atajo de la búsqueda", self.config.search_hotkey, self.config.quick_search),
+                                             ("rueda", "Atajo del menú", self.config.wheel_hotkey, self.config.wheel)):  # fmt: skip
+            if not enabled or wanted == "ninguno":
+                checks.append((label, None, "Desactivado"))
+            elif self.hotkeys is None:
+                checks.append((label, None if not windows else False, "Solo en Windows"))
+            elif self.hotkey_failed(name):
+                checks.append((label, False, f"{hotkey_name(wanted)} lo usa otro programa y no había otro libre"))
+            else:
+                active = self.hotkey_in_use(name, wanted)
+                checks.append((label, True, hotkey_name(active) + ("" if active == wanted else f" (en lugar de {hotkey_name(wanted)}, que estaba ocupado)")))
+        corner = self.config.hot_corner
+        checks.append(("Esquina activa", self._corner_timer.isActive() if corner != NO_CORNER else None,
+                       CORNERS.get(corner, corner) if corner != NO_CORNER else "Ninguna elegida"))  # fmt: skip
+        watcher = self.peek_service is not None
+        checks.append(("Vigilancia del ratón", watcher if windows else None,
+                       "Vista previa en el Explorador y cierre de menús al hacer clic fuera" if watcher else "No activa"))  # fmt: skip
         try:
-            folder.mkdir(parents=True, exist_ok=True)
+            import comtypes  # noqa: F401
+
+            automation = True
+        except ImportError:
+            automation = False
+        checks.append(("UI Automation (vista previa en el Explorador)", automation if windows else None,
+                       "comtypes instalado" if automation else "Falta comtypes: pip install -e ."))  # fmt: skip
+        tray = self.tray_host is not None
+        checks.append(("Bandeja del sistema propia", tray if windows and self.config.tray_icons and self.config.replace_taskbar else None,
+                       "Los iconos de los programas llegan a la barra de Lienzo" if tray else "No activa"))  # fmt: skip
+        try:
+            from zoneinfo import ZoneInfo
+
+            ZoneInfo("Asia/Tokyo")
+            zones = True
+        except Exception:  # noqa: BLE001
+            zones = False
+        checks.append(("Zonas horarias (reloj mundial)", zones, "tzdata disponible" if zones else "Falta tzdata: pip install -e ."))
+        info = trash.info()
+        checks.append(("Papelera de reciclaje", info is not None, f"{info.items} elementos" if info else "Windows no responde"))
+        weather = self.weather.last_note() if hasattr(self.weather, "last_note") else ""
+        checks.append(("El tiempo", None if not self.config.weather else True, weather or ("Desactivado" if not self.config.weather else "Activo")))
+        return checks
+
+    def diagnostics_report(self) -> str:
+        lines = [f"Informe de Lienzo · {datetime.now():%d/%m/%Y %H:%M}"]
+        for name, ok, detail in self.diagnostics():
+            lines.append(f"{'OK ' if ok else ('MAL' if ok is False else ' - ')} {name}: {detail}")
+        try:
+            tail = (real_config_dir() / "lienzo.log").read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
+            lines += ["", "Últimas líneas del registro:", *tail]
+        except OSError:
+            pass
+        return "\n".join(lines)
+
+    def open_log(self) -> None:
+        path = real_config_dir() / "lienzo.log"
+        try:
+            launch(str(path if path.exists() else real_config_dir()))
+        except OSError as exc:
+            self.notify(f"No se ha podido abrir el registro: {exc.strerror or exc}")
+
+    def open_config_folder(self) -> None:
+        folder = real_config_dir()
+        try:
+            if not folder.exists():
+                config_dir().mkdir(parents=True, exist_ok=True)
             launch(str(folder))
         except OSError as exc:
             self.notify(f"No se ha podido abrir la carpeta: {exc.strerror or exc}")

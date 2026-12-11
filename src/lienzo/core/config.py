@@ -40,6 +40,45 @@ def config_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "lienzo"
 
 
+def _package_family() -> str | None:
+    """The package of a Microsoft Store Python, whose files Windows keeps somewhere else."""
+    try:
+        import ctypes
+
+        length = ctypes.c_uint32(0)
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        if kernel32.GetCurrentPackageFamilyName(ctypes.byref(length), None) == 122:  # ERROR_INSUFFICIENT_BUFFER
+            buffer = ctypes.create_unicode_buffer(length.value)
+            if kernel32.GetCurrentPackageFamilyName(ctypes.byref(length), buffer) == 0:
+                return buffer.value
+    except (AttributeError, OSError):
+        pass
+    for path in (sys.base_prefix, sys.executable):
+        for part in Path(path).parts:
+            if part.startswith("PythonSoftwareFoundation.Python.") and "_" in part:
+                return part
+    return None
+
+
+def real_config_dir() -> Path:
+    """Where the config really is on disk, to open it in Explorer.
+
+    With the Python of the Microsoft Store, Windows silently moves what a program
+    writes in AppData to the package's own folder, so the usual path does not
+    exist for Explorer.
+    """
+    folder = config_dir()
+    if sys.platform != "win32" or os.environ.get("LIENZO_CONFIG_DIR"):
+        return folder
+    family = _package_family()
+    if family:
+        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        moved = local / "Packages" / family / "LocalCache" / "Roaming" / "Lienzo"
+        if moved.exists():
+            return moved
+    return folder
+
+
 def config_path() -> Path:
     return config_dir() / "config.json"
 
@@ -101,6 +140,7 @@ class Config:
     peek: bool = True  # the folder preview gesture
     peek_gesture: str = DEFAULT_GESTURE  # which one: "ctrl", "alt" or "medio"
     custom_styles: list[Style] = field(default_factory=list)  # the styles the user made
+    user_templates: list[dict] = field(default_factory=list)  # desktops the user saved (core/templates.py)
     widgets: list[WidgetConfig] = field(default_factory=list)
 
     def custom(self) -> dict[str, Style]:
@@ -135,6 +175,7 @@ class Config:
             "peek": self.peek,
             "peek_gesture": self.peek_gesture,
             "custom_styles": [style_to_dict(style) for style in self.custom_styles],
+            "user_templates": list(self.user_templates),
             "widgets": [w.to_dict() for w in self.widgets],
         }
 
@@ -174,6 +215,7 @@ class Config:
             weather=data.get("weather") is not False,
             weather_city=str(data["weather_city"])[:80] if isinstance(data.get("weather_city"), str) else "",
             custom_styles=custom,
+            user_templates=_user_templates(data.get("user_templates")),
             quick_search=data.get("quick_search") is not False,
             search_hotkey=_hotkey(data.get("search_hotkey"), "alt+espacio"),
             wheel=data.get("wheel") is not False,
@@ -192,6 +234,14 @@ HOTKEY_KEYS = ("alt+espacio", "ctrl+espacio", "ctrl+alt+espacio", "win+alt+espac
 
 def _hotkey(value: object, default: str) -> str:
     return value if isinstance(value, str) and value in HOTKEY_KEYS else default
+
+
+def _user_templates(raw: object) -> list[dict]:
+    from .templates import from_dict, to_dict  # here: templates needs the layouts, which need this module
+
+    if not isinstance(raw, list):
+        return []
+    return [to_dict(t) for t in (from_dict(item) for item in raw[:20]) if t is not None]
 
 
 def _number(value: object, kind: type, low: float, high: float):  # noqa: ANN202

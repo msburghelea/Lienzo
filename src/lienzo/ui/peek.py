@@ -26,6 +26,7 @@ from . import fonts
 from .backdrop import Backdrop
 from .folder_view import FolderView, open_folder
 from .painting import css
+from .foreground import GraceMixin, bring_to_front
 from .panel import PinButton, paint_glass
 
 log = logging.getLogger("lienzo")
@@ -33,7 +34,7 @@ log = logging.getLogger("lienzo")
 SIZE = (460, 400)
 
 
-class PeekPopup(QWidget):
+class PeekPopup(GraceMixin, QWidget):
     """One preview. A folder inside it opens another preview beside it (the same gesture)."""
 
     message = Signal(str)
@@ -108,8 +109,8 @@ class PeekPopup(QWidget):
         x, y, w, h = popup_rect((cursor.x(), cursor.y()), SIZE, (area.x(), area.y(), area.width(), area.height()))
         self.setGeometry(x, y, w, h)
         self.show()
-        self.raise_()
-        self.activateWindow()
+        self.start_grace()
+        bring_to_front(self)
         self.view.search.setFocus()
         self._navigated(folder)
 
@@ -157,7 +158,7 @@ class PeekPopup(QWidget):
 
     # ---------------------------------------------------------------- events
     def event(self, event) -> bool:  # noqa: ANN001
-        if event.type() == QEvent.WindowDeactivate:
+        if event.type() == QEvent.WindowDeactivate and not self.in_grace():
             self.focus_lost.emit()
         return super().event(event)
 

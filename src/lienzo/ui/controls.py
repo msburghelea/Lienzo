@@ -227,3 +227,81 @@ class WrapRow(QWidget):
             self.box.invalidate()
             self.updateGeometry()  # taller or shorter now: the page lays out again
         super().resizeEvent(event)
+
+
+class TemplateCard(QAbstractButton):
+    """A template: a miniature of the desktop it makes, its name and what it is for."""
+
+    WIDTH, HEIGHT = 250, 214
+    PREVIEW_H = 132
+
+    def __init__(self, template, style: Style) -> None:  # noqa: ANN001 - core.templates.Template
+        super().__init__()
+        self.template = template
+        self.style_ = style
+        self.palette_ = Palette()
+        self.accent: RGB = (242, 197, 110)
+        self.text_color: RGB = (240, 240, 240)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(self.WIDTH, self.HEIGHT)
+        self.setToolTip(f"Aplicar «{template.name}»")
+
+    def set_palette(self, palette: Palette, accent: RGB, text: RGB) -> None:
+        self.palette_, self.accent, self.text_color = palette, accent, text
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from ..core.layouts import SIZES
+        from ..core.templates import arrange
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        preview = QRectF(1, 1, self.WIDTH - 2, self.PREVIEW_H)
+        clip = QPainterPath()
+        clip.addRoundedRect(preview, 12, 12)
+        painter.setClipPath(clip)
+        sky = QLinearGradient(preview.topLeft(), preview.bottomLeft())
+        sky.setColorAt(0.0, qcolor(self.palette_.panel))
+        sky.setColorAt(1.0, qcolor(self.palette_.bright))
+        painter.fillPath(clip, sky)
+        theme = resolve(self.style_, self.palette_)
+        screen = (0, 0, 1920, 1032)
+        scale = preview.width() / 1920
+        places = self.template.places or arrange(self.template.widgets, screen)
+        for kind in self.template.widgets:
+            if kind not in places or kind not in SIZES:
+                continue
+            x, y = places[kind]
+            w, h = SIZES[kind]
+            rect = QRectF(preview.x() + x * scale, preview.y() + y * scale, w * scale, h * scale)
+            piece = theme.for_kind(kind)
+            piece = replace(piece, panel_alpha=max(piece.panel_alpha, 0.55))
+            body = paint_panel(painter, rect, piece, max(2.0, theme.radius * scale), scale=scale * 0.6)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(qcolor(piece.text, 0.55))
+            painter.drawRoundedRect(QRectF(body.x() + 4, body.y() + 4, max(4.0, body.width() * 0.45), 3), 1.5, 1.5)
+            painter.setBrush(qcolor(piece.accent, 0.9))
+            painter.drawRoundedRect(QRectF(body.x() + 4, body.y() + 10, max(4.0, body.width() * 0.3), 3), 1.5, 1.5)
+        bar = QRectF(preview.center().x() - 50, preview.bottom() - 12, 100, 8)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(qcolor(theme.panel, max(theme.panel_alpha, 0.7)))
+        painter.drawRoundedRect(bar, 4, 4)
+        painter.setClipping(False)
+        if self.underMouse() or self.isDown():
+            painter.setPen(QPen(qcolor(self.accent), 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(preview.adjusted(-0.5, -0.5, 0.5, 0.5), 12, 12)
+        painter.setPen(qcolor(self.text_color))
+        painter.setFont(fonts.make(("Inter", "Segoe UI"), 14, QFont.DemiBold))
+        painter.drawText(QRectF(4, self.PREVIEW_H + 8, self.WIDTH - 8, 22), Qt.AlignLeft | Qt.AlignVCenter, self.template.name)
+        painter.setPen(qcolor(self.text_color, 0.7))
+        painter.setFont(fonts.make(("Inter", "Segoe UI"), 11))
+        painter.drawText(QRectF(4, self.PREVIEW_H + 30, self.WIDTH - 8, 46), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self.template.description)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self.update()
+        super().leaveEvent(event)

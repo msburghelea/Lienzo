@@ -4,20 +4,22 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 
 ![Lienzo sobre un fondo de atardecer: reloj, notas, monitor del sistema y la barra en el lugar de la de Windows](docs/lienzo.png)
 
-> **Versión 1.1.** [Descarga `Lienzo.exe`](https://github.com/msburghelea/Lienzo/releases/latest): un solo archivo, sin instalar Python.
+> **Versión 1.2.** [Descarga `Lienzo.exe`](https://github.com/msburghelea/Lienzo/releases/latest): un solo archivo, sin instalar Python.
 
 ## Qué hace
 
+- **Plantillas.** Un escritorio completo en un clic: Productividad, Gaming, Minimalista, Estudio, Terminal, Viajero, Bienestar, Retro 95, Creativo y Centro de control. Cada una trae su estilo, sus widgets colocados sin solaparse y su forma de menú. Se deshace con un botón, y puedes guardar tu escritorio como plantilla propia. La primera vez que abres Lienzo, el panel te las enseña.
 - **Reloj y fecha**, **monitor del sistema** (procesador, memoria y disco) y **notas** que se guardan solas y sirven de lista de tareas: ☐ hace una tarea, un clic en la casilla (o Ctrl + clic en la línea, o Ctrl + Intro) la tacha.
 - **Diecisiete estilos** que se cambian con un clic y conservan tus colores, y que cambian mucho más que los bordes: cristal oscuro y claro, tipográfico, bento, **macOS** (claro y oscuro, con sombra suave), **Mica** de Windows 11, **Aero** de Windows 7 con su brillo, **Aurora** con degradado, **Neón** con resplandor, **Terminal** con líneas de monitor y letra monoespaciada, **Papel** con textura y letra con remates, **Cuaderno** cuadriculado y escrito a mano, **Brutalista** con borde grueso y sombra dura, **Retro 95** con relieve, **Matriz de puntos** y **Grafito**.
 - **Un estilo distinto para cada widget**, desde el panel o con clic derecho en modo edición.
 - **Crea tu estilo.** Parte de uno y ajusta superficie, opacidad, redondeo, color y grosor del borde, sombra, resplandor, textura, brillo de cristal, degradado, relieve, color fijo del panel, color del texto y las dos letras, viendo el cambio en directo. Expórtalo a un archivo para compartirlo e importa los de otros.
+- **Diagnóstico.** Una página del panel comprueba cada pieza en tu equipo (atajos, esquina activa, vigilancia del ratón, bandeja, zonas horarias, papelera…) y copia un informe con las últimas líneas del registro.
 - **Panel de control.** Activa o quita módulos, elige estilo y acento, y ajusta la opacidad del cristal y el redondeo con efecto inmediato. Se adapta al tamaño de la ventana, también en portátiles.
 - **Atenuar al usar una app.** Como en macOS: mientras trabajas en un programa, los widgets se apagan un poco y vuelven al volver al escritorio (en Apariencia).
 - **Una barra propia en lugar de la de Windows**, con todo lo que tenía: el tiempo, Inicio, búsqueda, vista de tareas, tus apps ancladas, los programas abiertos (con marca en el que estás usando), los iconos de la bandeja (Discord, Steam…), red, sonido y batería, hora y notificaciones, y minimizar todo. Con el escritorio a la vista es una píldora flotante; con un programa maximizado, una banda de lado a lado.
 - **Tu escritorio en una ventana.** Lienzo oculta los iconos que Windows pinta sobre el fondo y los pone en una ventana fija del escritorio: abrir con doble clic, arrastrar dentro y fuera, buscar, crear carpetas y documentos, cambiar nombres (F2), copiar y pegar, y borrar a la papelera (Supr), como en el Explorador. El botón de la pantalla de la barra la abre y la cierra. Si prefieres los iconos de siempre, un interruptor del panel los devuelve. La ventana del escritorio queda siempre por encima de los demás widgets.
 - **Catálogo de diecisiete widgets** que activas cuando quieras: calendario, previsión de cinco días, pomodoro, portapapeles, red, discos, **papelera** (suelta archivos encima, ábrela o vacíala), **música** (lo que suena en Spotify o YouTube, con controles y volumen), **reloj de agujas**, **reloj mundial**, **cuenta atrás**, **frase del día**, **hábitos** con racha, **agua**, **energía** (bloquear, suspender, reiniciar, apagar), **marco de fotos** y **accesos directos**. Aparecen en un hueco libre sin tapar a los demás.
-- **El menú de Lienzo, en cinco formas.** Con Ctrl + Alt + Espacio (o llevando el ratón a una esquina, si la eliges) aparece todo Lienzo a mano: tus apps, carpetas, widgets que encender y apagar, estilos, las acciones de Lienzo y el sistema (bloquear, apagar…). Eliges cómo se ve y se navega: **rueda** alrededor del ratón, **columna SAO** (como el menú de Sword Art Online: botones redondos que caen y la lista al lado), **cuadrícula** a pantalla completa como el Launchpad, **paleta de comandos** para escribir, o **panel lateral** que sale del borde. Todas se manejan con el ratón o con el teclado (flechas, Intro, números, Esc).
+- **El menú de Lienzo, en cinco formas.** Con Ctrl + Alt + Espacio (o llevando el ratón a una esquina, si la eliges; si otro programa ya usa el atajo, Lienzo toma el siguiente libre y te dice cuál) aparece todo Lienzo a mano: tus apps, carpetas, widgets que encender y apagar, estilos, las acciones de Lienzo y el sistema (bloquear, apagar…). Eliges cómo se ve y se navega: **rueda** alrededor del ratón, **columna SAO** (como el menú de Sword Art Online: botones redondos que caen y la lista al lado), **cuadrícula** a pantalla completa como el Launchpad, **paleta de comandos** para escribir, o **panel lateral** que sale del borde. Todas se manejan con el ratón o con el teclado (flechas, Intro, números, Esc).
 - **Búsqueda rápida con Alt + Espacio** (o el atajo que elijas en Panel → Sistema). Una caja en el centro de la pantalla que encuentra programas del menú Inicio (también por iniciales: «ll» da League of Legends), carpetas y archivos del escritorio, hace cuentas (`7,5*3`, `2^10`) y, si no hay nada, busca en la web.
 - **Vista previa de carpetas con Ctrl + clic.** Sobre una carpeta del Explorador, del escritorio de Windows o de las ventanas de Lienzo, abre una ventanita de cristal con lo que hay dentro, sin abrir nada. Dentro puedes entrar en subcarpetas, abrir archivos y arrastrarlos, y el mismo gesto sobre una subcarpeta abre otra vista previa al lado. Se mueven arrastrando la cabecera y la chincheta las deja abiertas hasta que pulses ×. El gesto se cambia en el panel: Ctrl + clic, Alt + clic o clic con la rueda.
 - **Portales de carpetas.** Una carpeta en el escritorio que se despliega con un clic: abre archivos, entra en subcarpetas, busca, arrastra archivos hacia fuera o suéltalos dentro. Se crean desde el panel de control o con clic derecho en una carpeta de la ventana del escritorio.
@@ -28,6 +30,8 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 - **Modo edición.** Para mover también los fijados y quitar widgets con ×; se recuperan desde el menú.
 - **Sustituye al escritorio de Windows.** Mientras está abierto oculta los iconos de Windows y los widgets siguen a la vista al pulsar «Mostrar escritorio» (Win + D).
 - **Vive en la bandeja del sistema.** No toca la configuración de Windows: al salir, los iconos vuelven y el escritorio queda como estaba.
+
+![Las plantillas del panel de control](docs/plantillas.png)
 
 ![Los cuatro estilos: cristal oscuro, cristal claro, tipográfico y bento](docs/estilos.png)
 
@@ -149,6 +153,7 @@ src/lienzo/
     extras.py    reloj mundial, cuenta atrás, frases, hábitos, agua, música y fotos, sin interfaz
     trash.py     la papelera de reciclaje
     navigation.py  qué hay en el menú de Lienzo, su búsqueda y las esquinas activas
+    templates.py qué trae cada plantilla y cómo se colocan sus widgets
     listing.py   el contenido de una carpeta: orden, búsqueda, soltar archivos
     guardian.py  proceso que devuelve la barra y los iconos de Windows si Lienzo muere
   ui/
@@ -158,7 +163,8 @@ src/lienzo/
     tray_popup.py  los iconos de la bandeja
     quick_search.py  la búsqueda rápida y el atajo Alt + Espacio
     peek.py      la ventana de la vista previa
-    hotkeys.py   los atajos de teclado globales
+    hotkeys.py   los atajos de teclado globales, en su propio hilo, con atajo de reserva
+    foreground.py  traer un menú al frente aunque otro programa tenga el foco
     navigators.py  las cinco formas del menú: rueda, SAO, cuadrícula, paleta y panel lateral
     surface.py   cómo se pinta un panel: sombra, resplandor, textura, brillo, borde y relieve
     folder_view.py  el interior de un portal
@@ -187,7 +193,7 @@ La tipografía de los números es [Space Grotesk](https://github.com/floriankars
 .venv\Scripts\python -m pytest
 ```
 
-377 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja, los portales, el catálogo, la búsqueda rápida y la vista previa de carpetas (con un ratón simulado: las pruebas nunca enganchan el de verdad). Las pruebas nunca tocan tu escritorio real.
+394 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja, los portales, el catálogo, la búsqueda rápida y la vista previa de carpetas (con un ratón simulado: las pruebas nunca enganchan el de verdad). Las pruebas nunca tocan tu escritorio real.
 
 Para ver cómo quedaría con un fondo concreto sin abrir nada:
 
@@ -212,6 +218,7 @@ Deja `dist\Lienzo.exe` y lo prueba con `Lienzo.exe --self-test`, que comprueba q
 - [x] **0.4** Catálogo de widgets (calendario, previsión, pomodoro, portapapeles, red, discos) y búsqueda rápida
 - [x] **0.5** Vista previa de carpetas con Ctrl + clic (gesto configurable)
 - [x] **1.0** `Lienzo.exe` de un solo archivo, publicado automáticamente al etiquetar una versión
+- [x] **1.2** Plantillas, página de diagnóstico, atajos que no fallan (hilo propio y atajo de reserva) y menús que se ponen delante aunque otro programa tenga el foco
 - [x] **1.1** Trece estilos nuevos, once widgets nuevos, el menú de Lienzo en cinco formas, papelera y archivos en la ventana del escritorio, notas con tareas, atajos a elegir y panel adaptable
 
 Ideas para después: varios monitores, que el desenfoque siga a los fondos animados y más widgets en el catálogo.
@@ -227,6 +234,7 @@ Ideas para después: varios monitores, que el desenfoque siga a los fondos anima
 - El historial del portapapeles solo guarda texto y se borra al cerrar Lienzo: nunca se escribe en el disco.
 - La vista previa funciona sobre los iconos de la lista de archivos del Explorador, no sobre el árbol de la izquierda ni sobre «Este equipo».
 - El widget de música lee el título de la ventana de Spotify o del navegador: si Spotify está cerrado a la bandeja, no sabe qué suena (los botones funcionan igual).
+- Con el Python de la Microsoft Store, Windows guarda la configuración en `AppData\Local\Packages\PythonSoftwareFoundation…\LocalCache\Roaming\Lienzo` en lugar de `AppData\Roaming\Lienzo`. Los botones «Abrir la carpeta de configuración» y «Abrir el registro» ya llevan a la buena. Con `Lienzo.exe` no pasa.
 - La letra SF Pro de los estilos macOS no viene con Lienzo: si no la tienes instalada se usa Segoe UI.
 - Si otro programa ya usa Alt + Espacio, la búsqueda rápida no puede quedarse el atajo; se abre igual desde el menú de la bandeja.
 

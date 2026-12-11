@@ -8,7 +8,7 @@ from lienzo.app import Lienzo
 from lienzo.core.config import BACKDROP_BLUR, BACKDROP_TINT, COLORS_FROM_WALLPAPER, COLORS_MANUAL, Config, load_config, save_config
 from lienzo.core.layouts import CLOCK, DOCK, KINDS, NOTES, SYSTEM
 from lienzo.core.style import BENTO, CRISTAL, MAX_OPACITY, MIN_OPACITY, Palette, resolve
-from lienzo.ui.control_panel import PRESET_ACCENTS, ControlPanel
+from lienzo.ui.control_panel import PAGES, PRESET_ACCENTS, ControlPanel
 from lienzo.ui.controls import ColorDot, StyleCard, ToggleSwitch
 from lienzo.ui.widgets import dock as dock_module
 
@@ -107,7 +107,7 @@ def test_panel_opens_once_and_shows_the_real_state(make):
     panel = lienzo.panel
     assert isinstance(panel, ControlPanel) and panel.isVisible()
     lienzo.open_panel("apariencia")
-    assert lienzo.panel is panel and panel.stack.currentIndex() == 1
+    assert lienzo.panel is panel and panel.stack.currentIndex() == [k for k, _ in PAGES].index("apariencia")
     assert all(panel.module_switches[k].isChecked() for k in KINDS)
     assert panel.style_cards["cristal"].isChecked()
     assert panel.wallpaper_switch.isChecked() and panel.wallpaper_dot.isChecked()

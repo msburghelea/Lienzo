@@ -51,6 +51,7 @@ from ..core.navigation import (
 )
 from ..core.style import Theme
 from . import fonts
+from .foreground import GraceMixin, bring_to_front
 from .icons import initials_pixmap, pixmap_for
 from .painting import css, qcolor
 from .surface import paint_panel
@@ -110,7 +111,7 @@ def paint_section_icon(painter: QPainter, key: str, rect: QRectF, color: QColor)
     painter.restore()
 
 
-class Navigator(QWidget):
+class Navigator(GraceMixin, QWidget):
     """What all the shapes share: opening, closing, running an entry."""
 
     style_key = ""
@@ -137,10 +138,15 @@ class Navigator(QWidget):
         self.armed = None
         self.prepare(QCursor.pos() if point is None else point)
         self.show()
-        self.raise_()
-        self.activateWindow()
+        self.start_grace()
+        bring_to_front(self)
         self.setFocus()
         self.update()
+
+    def close_if_outside(self, point: QPoint) -> None:
+        """A click anywhere else (seen by the mouse watcher, even if Windows never gave us the focus)."""
+        if self.isVisible() and not self.in_grace() and not self.frameGeometry().contains(point):
+            self.close()
 
     def prepare(self, point: QPoint) -> None:
         """Size and place the window, reset the selection."""
@@ -171,7 +177,7 @@ class Navigator(QWidget):
             super().keyPressEvent(event)
 
     def event(self, event) -> bool:  # noqa: ANN001
-        if event.type() == QEvent.WindowDeactivate:
+        if event.type() == QEvent.WindowDeactivate and not self.in_grace():
             self.close()
         return super().event(event)
 

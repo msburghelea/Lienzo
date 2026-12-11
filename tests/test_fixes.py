@@ -1,7 +1,5 @@
 """Shortcuts, the control panel at any size, files on the desktop and notes with tasks."""
 
-import ctypes
-from ctypes import wintypes
 
 import pytest
 from PySide6.QtCore import QMimeData, QPoint, QRect, Qt
@@ -36,19 +34,30 @@ AREA = (0, 0, 1920, 1032)
 
 
 # ------------------------------------------------------------------ shortcuts
-def test_the_hotkey_arrives_as_a_thread_message_too():
-    """Alt + Space did nothing: Qt delivers hotkeys without a window as windows_dispatcher_MSG."""
+def test_hotkeys_fall_back_when_one_is_taken(app):
+    taken = {hotkeys.HOTKEYS["ctrl+alt+espacio"][1:]}  # another program has Ctrl + Alt + Space
+    registered, removed = [], []
+
+    def register(ident, mods, vk):
+        if (mods, vk) in taken:
+            return False
+        registered.append(ident)
+        return True
+
+    manager = hotkeys.HotkeyManager(register=register, unregister=removed.append)
     fired = []
-    manager = hotkeys.HotkeyManager()
-    manager._callbacks[77] = lambda: fired.append(True)
-    flt = hotkeys._Filter(manager)
-    msg = wintypes.MSG()
-    msg.message, msg.wParam = hotkeys.WM_HOTKEY, 77
-    assert flt.nativeEventFilter(b"windows_dispatcher_MSG", ctypes.addressof(msg)) == (True, 0)
-    assert flt.nativeEventFilter(b"windows_generic_MSG", ctypes.addressof(msg)) == (True, 0)
-    msg.wParam = 78  # not ours
-    assert flt.nativeEventFilter(b"windows_dispatcher_MSG", ctypes.addressof(msg)) == (False, 0)
-    assert fired == [True, True]
+    assert manager.set("rueda", "ctrl+alt+espacio", lambda: fired.append("rueda"), fallback=True)
+    assert manager.active("rueda") == "win+alt+espacio" and "rueda" not in manager.failed
+    assert not manager.set("buscar", "ctrl+alt+espacio", lambda: None)  # no fallback asked: it fails
+    assert "buscar" in manager.failed and manager.active("buscar") is None
+    assert manager.set("buscar", "win+alt+espacio", lambda: fired.append("buscar"), fallback=True)
+    assert manager.active("buscar") == "alt+espacio"  # Lienzo never takes a shortcut twice
+    manager._bridge.pressed.emit("rueda")  # as the shortcut thread does
+    QApplication.processEvents()
+    assert fired == ["rueda"]
+    manager.remove("rueda")
+    assert removed and manager.active("rueda") is None
+    assert manager.set("rueda", "ninguno", lambda: None) and manager.active("rueda") is None
 
 
 def test_hotkey_choices_and_config():
@@ -69,13 +78,16 @@ class FakeHotkeys:
     def __init__(self, refuse=()):
         self.keys, self.failed, self.refuse = {}, set(), set(refuse)
 
-    def set(self, name, key, callback):
+    def set(self, name, key, callback, fallback=False):
         self.failed.discard(name)
         if key in self.refuse:
             self.failed.add(name)
             return False
         self.keys[name] = (key, callback)
         return True
+
+    def active(self, name):
+        return self.keys[name][0] if name in self.keys else None
 
     def remove(self, name):
         self.keys.pop(name, None)

@@ -68,8 +68,8 @@ from ..core.style import (
     ui_font_name,
 )
 from . import fonts
-from .controls import ColorDot, StyleCard, ToggleSwitch, WrapRow
-from .hotkeys import HOTKEYS
+from .controls import ColorDot, StyleCard, TemplateCard, ToggleSwitch, WrapRow
+from .hotkeys import HOTKEYS, hotkey_name
 from .painting import css
 
 if TYPE_CHECKING:
@@ -107,7 +107,8 @@ DESCRIPTIONS = {
     "notas": "Una nota siempre a mano",
     "dock": "Tus apps y los programas abiertos",
 }
-PAGES = (("modulos", "Módulos"), ("apariencia", "Apariencia"), ("estilos", "Crear tu estilo"), ("sistema", "Sistema"))
+PAGES = (("plantillas", "Plantillas"), ("modulos", "Módulos"), ("apariencia", "Apariencia"), ("estilos", "Crear tu estilo"),
+         ("sistema", "Sistema"), ("diagnostico", "Diagnóstico"))  # fmt: skip
 SURFACE_NAMES = {GLASS: "Cristal", SOLID: "Sólido", BARE: "Sin panel"}
 CARD_COLUMNS = 4
 
@@ -135,8 +136,8 @@ class ControlPanel(QWidget):
         sidebar.addWidget(brand)
         sidebar.addSpacing(18)
         builders = {
-            "modulos": self._build_modules, "apariencia": self._build_look,
-            "estilos": self._build_editor, "sistema": self._build_system,
+            "plantillas": self._build_templates, "modulos": self._build_modules, "apariencia": self._build_look,
+            "estilos": self._build_editor, "sistema": self._build_system, "diagnostico": self._build_diagnostics,
         }  # fmt: skip
         self.page_buttons: dict[str, QPushButton] = {}
         for index, (key, title) in enumerate(PAGES):
@@ -149,7 +150,8 @@ class ControlPanel(QWidget):
             self.page_buttons[key] = button
             self.stack.addWidget(self._scroll(builders[key]()))
         self.nav.idClicked.connect(self.stack.setCurrentIndex)
-        self.page_buttons["modulos"].setChecked(True)
+        self.nav.idClicked.connect(lambda index: self._sync_diagnostics() if PAGES[index][0] == "diagnostico" else None)
+        self.page_buttons["plantillas"].setChecked(True)
         sidebar.addStretch(1)
         self.status = self._label("", "dim")
         self.status.setWordWrap(True)
@@ -186,6 +188,17 @@ class ControlPanel(QWidget):
             box.addItem(label, key)
         box.currentIndexChanged.connect(lambda _i: None if self._syncing else handler(box.currentData()))
         return box
+
+    def _hotkey_note(self, name: str, wanted: str, enabled: bool) -> str:
+        app = self.lienzo
+        if not enabled or wanted == "ninguno":
+            return ""
+        if app.hotkey_failed(name):
+            return "Otro programa ya usa este atajo y no quedaba otro libre: elige otro."
+        active = app.hotkey_in_use(name, wanted)
+        if active != wanted:
+            return f"Ese lo usa otro programa: ahora funciona con {hotkey_name(active)}."
+        return ""
 
     def _row(self, title: str, detail: str, control: QWidget) -> QFrame:
         row = QFrame()
@@ -239,6 +252,133 @@ class ControlPanel(QWidget):
         return button
 
     # ------------------------------------------------------------------ pages
+    def _build_templates(self) -> QWidget:
+        app = self.lienzo
+        page, layout = self._page(
+            "Plantillas",
+            "Un escritorio completo en un clic: estilo, widgets y su sitio, y la forma del menú. "
+            "Puedes deshacerlo, y guardar tu escritorio como plantilla para volver a él.",
+        )
+        self.undo_button = self._button("Deshacer la última plantilla", app.undo_template)
+        layout.addWidget(WrapRow(self.undo_button))
+        self._section(layout, "Plantillas de Lienzo")
+        self.template_grid = QGridLayout()
+        self.template_grid.setHorizontalSpacing(14)
+        self.template_grid.setVerticalSpacing(14)
+        layout.addLayout(self.template_grid)
+        self.template_cards: dict[str, TemplateCard] = {}
+        self._section(layout, "Tus plantillas")
+        note = self._label("Guarda el escritorio tal como está ahora (widgets, sitios, estilo y menú) para volver a él cuando quieras.", "dim")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.own_template_rows = QVBoxLayout()
+        self.own_template_rows.setSpacing(8)
+        layout.addLayout(self.own_template_rows)
+        self._own_templates_key: tuple | None = None
+        self._own_template_labels: list[QLabel] = []
+        layout.addWidget(WrapRow(self._button("Guardar el escritorio actual…", self._save_template, primary=True)))
+        layout.addStretch(1)
+        return page
+
+    def _save_template(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+
+        name, ok = QInputDialog.getText(self, "Guardar como plantilla", "Nombre de la plantilla", text="Mi escritorio")
+        if ok:
+            self.lienzo.save_template(name)
+            self.sync()
+
+    def _sync_templates(self) -> None:
+        app = self.lienzo
+        builtin = [t for t in app.templates() if not t.id.startswith("mia-")]
+        own = [t for t in app.templates() if t.id.startswith("mia-")]
+        cards = [*builtin, *own]
+        key = tuple((t.id, t.name, t.style) for t in cards)
+        if key != getattr(self, "_template_cards_key", None):
+            self._template_cards_key = key
+            for card in self.template_cards.values():
+                self.template_grid.removeWidget(card)
+                card.deleteLater()
+            self.template_cards = {}
+            for template in cards:
+                card = TemplateCard(template, app.style(template.style if app.config.style_exists(template.style) else app.config.style))
+                card.clicked.connect(lambda _=False, t=template.id: (app.apply_template(t), self.sync()))
+                self.template_cards[template.id] = card
+            self._place_template_cards()
+            self._look_key = None
+        own_key = tuple((t.id, t.name) for t in own)
+        if own_key != self._own_templates_key:
+            self._own_templates_key = own_key
+            while self.own_template_rows.count():
+                item = self.own_template_rows.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            stale = {id(label) for label in self._own_template_labels}
+            self._labels = [(label, role) for label, role in self._labels if id(label) not in stale]
+            before = len(self._labels)
+            for template in own:
+                buttons = WrapRow(self._button("Aplicar", lambda _=False, t=template.id: (app.apply_template(t), self.sync()), primary=True),
+                                  self._button("Borrar", lambda _=False, t=template.id: app.delete_template(t)))  # fmt: skip
+                self.own_template_rows.addWidget(self._row(template.name, template.description, buttons))
+            if not own:
+                empty = self._label("Todavía no has guardado ninguna.", "dim")
+                self.own_template_rows.addWidget(empty)
+            self._own_template_labels = [label for label, _ in self._labels[before:]]
+            self._look_key = None
+        self.undo_button.setEnabled(app.can_undo_template())
+
+    def _place_template_cards(self) -> None:
+        content = self.width() - (self.side.width() if hasattr(self, "side") else 200) - 80
+        columns = max(1, min(4, (content + 14) // (TemplateCard.WIDTH + 14)))
+        for index, card in enumerate(self.template_cards.values()):
+            self.template_grid.removeWidget(card)
+            self.template_grid.addWidget(card, index // columns, index % columns)
+        for column in range(6):
+            self.template_grid.setColumnStretch(column, 1 if column == columns else 0)
+        self._template_columns = columns
+
+    def _build_diagnostics(self) -> QWidget:
+        app = self.lienzo
+        page, layout = self._page(
+            "Diagnóstico",
+            "Comprueba que cada pieza de Lienzo funciona en este equipo. Si algo falla, copia el informe y compártelo.",
+        )
+        self.diagnostic_rows = QVBoxLayout()
+        self.diagnostic_rows.setSpacing(8)
+        layout.addLayout(self.diagnostic_rows)
+        self._diagnostic_labels: list[QLabel] = []
+        layout.addWidget(WrapRow(
+            self._button("Volver a comprobar", self._sync_diagnostics, primary=True),
+            self._button("Copiar el informe", self._copy_report),
+            self._button("Abrir el registro", app.open_log),
+            self._button("Abrir la carpeta de configuración", app.open_config_folder),
+        ))  # fmt: skip
+        layout.addStretch(1)
+        return page
+
+    def _sync_diagnostics(self) -> None:
+        while self.diagnostic_rows.count():
+            item = self.diagnostic_rows.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        stale = {id(label) for label in self._diagnostic_labels}
+        self._labels = [(label, role) for label, role in self._labels if id(label) not in stale]
+        before = len(self._labels)
+        for name, ok, detail in self.lienzo.diagnostics():
+            mark = QLabel("✓" if ok else ("✗" if ok is False else "–"))  # not a themed label: it keeps its colour
+            mark.setToolTip("Funciona" if ok else ("Falla" if ok is False else "No se usa en este equipo"))
+            mark.setStyleSheet(f"color: {'#5fd38d' if ok else ('#ff7a6b' if ok is False else '#9a9a9a')}; font-size: 18px; font-weight: 700;")
+            self.diagnostic_rows.addWidget(self._row(name, detail, mark))
+        self._diagnostic_labels = [label for label, _ in self._labels[before:]]
+        self._look_key = None
+        self.restyle()
+
+    def _copy_report(self) -> None:
+        from PySide6.QtGui import QGuiApplication
+
+        QGuiApplication.clipboard().setText(self.lienzo.diagnostics_report())
+        self.lienzo.notify("Informe copiado")
+
     def _build_modules(self) -> QWidget:
         app = self.lienzo
         page, layout = self._page("Módulos", "Elige qué hay en tu escritorio. Los cambios se aplican al momento.")
@@ -781,6 +921,9 @@ class ControlPanel(QWidget):
         app, config = self.lienzo, self.lienzo.config
         self._syncing = True
         try:
+            self._sync_templates()
+            if self.stack.currentIndex() == [k for k, _ in PAGES].index("diagnostico"):
+                self._sync_diagnostics()
             for kind, switch in self.module_switches.items():
                 cfg = config.widget(kind)
                 switch.setChecked(bool(cfg and cfg.visible))
@@ -843,11 +986,8 @@ class ControlPanel(QWidget):
             self.nav_note.setText(NAV_STYLES.get(config.nav_style, ("", ""))[1])
             self.corner_box.setCurrentIndex(max(0, self.corner_box.findData(config.hot_corner)))
             self.corner_box.setEnabled(config.wheel)
-            self.wheel_key_note.setText("Otro programa ya usa este atajo: elige otro." if app.hotkey_failed("rueda") else "")
-            self.search_key_note.setText(
-                "Otro programa ya usa este atajo: elige otro." if app.hotkey_failed("buscar")
-                else ("En Windows, si no responde, prueba otro: algunos programas (PowerToys Run) usan Alt + Espacio." if config.search_hotkey == "alt+espacio" else "")
-            )
+            self.wheel_key_note.setText(self._hotkey_note("rueda", config.wheel_hotkey, config.wheel))
+            self.search_key_note.setText(self._hotkey_note("buscar", config.search_hotkey, config.quick_search))
             self.peek_switch.setChecked(config.peek)
             self.gesture_box.setCurrentIndex(max(0, self.gesture_box.findData(config.peek_gesture)))
             self.gesture_box.setEnabled(config.peek)
@@ -914,7 +1054,7 @@ class ControlPanel(QWidget):
         track = mix(base, (255, 255, 255), 0.22)
         for switch in self._switches:
             switch.set_colors(accent, track)
-        for card in (*self.style_cards.values(), self.editor_preview):
+        for card in (*self.style_cards.values(), self.editor_preview, *self.template_cards.values()):
             card.set_palette(self.lienzo.config.palette, accent, text)
         for dot in (self.wallpaper_dot, *self.preset_dots):
             dot.ring = text
@@ -995,6 +1135,9 @@ class ControlPanel(QWidget):
         if columns != getattr(self, "_card_columns", None):
             self._card_columns = columns
             self._place_cards()
+        template_columns = max(1, min(4, (content + 14) // (TemplateCard.WIDTH + 14)))
+        if template_columns != getattr(self, "_template_columns", None) and hasattr(self, "template_cards"):
+            self._place_template_cards()
         direction = QBoxLayout.TopToBottom if content < 640 else QBoxLayout.LeftToRight
         if self.editor_form.direction() != direction:
             self.editor_form.setDirection(direction)
@@ -1011,4 +1154,6 @@ class ControlPanel(QWidget):
         index = [k for k, _ in PAGES].index(key)
         self.page_buttons[key].setChecked(True)
         self.stack.setCurrentIndex(index)
+        if key == "diagnostico":
+            self._sync_diagnostics()
 

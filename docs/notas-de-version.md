@@ -1,6 +1,12 @@
-**Lienzo 1.1**: widgets de cristal para el escritorio de Windows que toman los colores de tu fondo.
+**Lienzo 1.2**: widgets de cristal para el escritorio de Windows que toman los colores de tu fondo.
 
 Descarga `Lienzo.exe`, guárdalo donde quieras y ábrelo. No necesita Python ni permisos de administrador. Al salir, Windows queda como estaba.
+
+**Novedades de la 1.2**
+- Plantillas: diez escritorios completos en un clic (estilo, widgets colocados y menú), deshacer, y tus propias plantillas.
+- Diagnóstico: comprueba cada pieza en tu equipo y copia un informe.
+- Los atajos viven en su propio hilo y, si el tuyo lo usa otro programa, Lienzo toma el siguiente libre.
+- La búsqueda, el menú y las vistas previas se ponen delante aunque otro programa tenga el foco, y se cierran al hacer clic fuera.
 
 **Novedades de la 1.1**
 - Trece estilos nuevos que cambian mucho más que los bordes: macOS, Mica, Aero, Aurora, Neón, Terminal, Papel, Cuaderno, Brutalista, Retro 95, Matriz de puntos, Grafito y macOS claro. El editor de estilos suma sombra, resplandor, textura, brillo, degradado, relieve, color fijo y letras.
