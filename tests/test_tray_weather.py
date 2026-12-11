@@ -374,8 +374,9 @@ def test_app_hosts_the_tray_while_it_replaces_the_taskbar(make):
     dock = lienzo.widgets[DOCK]
     assert host.started and lienzo.tray_host is host
     assert not dock.tray_button.isHidden() and dock.tray_host is host
-    lienzo._tend_tray()
-    assert host.kept_on_top == 1 and host.tidied == 1
+    for _ in range(8):
+        lienzo._tend_tray()
+    assert host.kept_on_top == 8 and host.tidied == 1  # placement often, cleaning now and then
     dock.show()
     QTest.mouseClick(dock.tray_button, Qt.LeftButton)
     assert dock._tray_popup.isVisible() and len(dock._tray_popup.buttons) == 2

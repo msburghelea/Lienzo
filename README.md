@@ -4,7 +4,7 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 
 ![Lienzo sobre un fondo de atardecer: reloj, notas, monitor del sistema y la barra en el lugar de la de Windows](docs/lienzo.png)
 
-> Versión 0.1, en desarrollo. Es la primera pieza de un proyecto más grande: ver la [hoja de ruta](#hoja-de-ruta).
+> Versión 0.2, en desarrollo. Es la primera pieza de un proyecto más grande: ver la [hoja de ruta](#hoja-de-ruta).
 
 ## Qué hace
 
@@ -13,6 +13,7 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 - **Panel de control.** Activa o quita módulos, elige estilo y acento, y ajusta la opacidad del cristal y el redondeo con efecto inmediato.
 - **Una barra propia en lugar de la de Windows**, con todo lo que tenía: el tiempo, Inicio, búsqueda, vista de tareas, tus apps ancladas, los programas abiertos (con marca en el que estás usando), los iconos de la bandeja (Discord, Steam…), red, sonido y batería, hora y notificaciones, y minimizar todo. Con el escritorio a la vista es una píldora flotante; con un programa maximizado, una banda de lado a lado.
 - **El escritorio en mini.** Un botón de la barra abre un panel con todo lo que hay en tu escritorio.
+- **Portales de carpetas.** Una carpeta en el escritorio que se despliega con un clic: abre archivos, entra en subcarpetas, busca, arrastra archivos hacia fuera o suéltalos dentro. Se crean desde el panel de control o con clic derecho en una carpeta del escritorio en mini.
 - **Colores del fondo.** Al arrancar mira tu escritorio, saca el color más vivo como acento y tiñe el cristal con el tono de las sombras. Funciona con fondos animados de Wallpaper Engine porque lee lo que se ve en pantalla, no el archivo del fondo.
 - **Legibilidad automática.** Si el fondo es muy claro, el cristal se vuelve más denso hasta que el texto se lee bien (contraste 6:1 o más).
 - **Cristal desenfocado** con esquinas redondeadas de verdad.
@@ -21,6 +22,8 @@ Widgets de cristal para el escritorio de Windows que **toman los colores de tu f
 - **Vive en la bandeja del sistema.** No toca la configuración de Windows: al salir, los iconos vuelven y el escritorio queda como estaba.
 
 ![Los cuatro estilos: cristal oscuro, cristal claro, tipográfico y bento](docs/estilos.png)
+
+![Un portal abierto con el contenido de una carpeta](docs/portal.png)
 
 ![Modo edición](docs/modo-edicion.png)
 
@@ -112,15 +115,17 @@ src/lienzo/
     tray.py      el protocolo de la bandeja: mensajes, iconos, clics
     tray_win32.py  la ventana Shell_TrayWnd de Lienzo
     weather.py   el tiempo de Open-Meteo
+    listing.py   el contenido de una carpeta: orden, búsqueda, soltar archivos
     guardian.py  proceso que devuelve la barra y los iconos de Windows si Lienzo muere
   ui/
     backdrop.py  captura, desenfoque y muestreo
     desktop_layer.py  mantiene los widgets en el escritorio; oculta iconos y barra de Windows
     desktop_popup.py  el escritorio en mini
     tray_popup.py  los iconos de la bandeja
+    folder_view.py  el interior de un portal
     control_panel.py  el panel de control; controls.py, sus interruptores y miniaturas
     panel.py     la ventana de cristal y el modo edición
-    widgets/     reloj, sistema, notas y la barra
+    widgets/     reloj, sistema, notas, la barra y los portales
   app.py       bandeja del sistema y coordinación
 ```
 
@@ -138,7 +143,7 @@ La tipografía de los números es [Space Grotesk](https://github.com/floriankars
 pytest
 ```
 
-229 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas y los programas abiertos. Las pruebas nunca tocan tu escritorio real.
+252 pruebas: colores y contraste, extracción de paleta, configuración dañada, colocación, lectura de accesos directos, la interfaz completa sin pantalla (`QT_QPA_PLATFORM=offscreen`) y, contra un Windows simulado, «Mostrar escritorio», la barra de tareas, los programas abiertos, el protocolo de la bandeja y los portales. Las pruebas nunca tocan tu escritorio real.
 
 Para ver cómo quedaría con un fondo concreto sin abrir nada:
 
@@ -149,7 +154,7 @@ python scripts/preview.py mi-fondo.jpg resultado.png
 ## Hoja de ruta
 
 - [x] **0.1** Motor de widgets, estilo cristal, colores del fondo, reloj, sistema, notas y la barra que sustituye a la de Windows
-- [ ] **0.2** ~~Estilos tipográfico, bento y cristal claro~~, ~~panel de control~~ y ~~barra completa: bandeja, tiempo, búsqueda~~ (hechos), portales de carpetas
+- [x] **0.2** Estilos tipográfico, bento y cristal claro; panel de control; barra completa (bandeja, tiempo, búsqueda); portales de carpetas
 - [ ] **0.3** Estilo distinto por widget y «crea tu estilo»
 - [ ] **0.4** Más widgets: tiempo, calendario, portapapeles, búsqueda rápida…
 - [ ] **0.5** Vista previa de carpetas con Ctrl + clic

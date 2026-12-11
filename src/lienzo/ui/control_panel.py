@@ -178,6 +178,22 @@ class ControlPanel(QWidget):
             self.module_switches[kind] = switch
             layout.addWidget(self._row(NAMES[kind], DESCRIPTIONS.get(kind, ""), switch))
 
+        self._section(layout, "Portales de carpetas")
+        intro = self._label("Una carpeta en el escritorio que se despliega al hacer clic. También se crean desde el escritorio en mini, con clic derecho en una carpeta.", "dim")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.portal_rows = QVBoxLayout()
+        self.portal_rows.setSpacing(8)
+        layout.addLayout(self.portal_rows)
+        self._portal_key: tuple | None = None
+        self._portal_labels: list[QLabel] = []
+        self.portal_buttons: dict[str, QPushButton] = {}
+        add_row = QHBoxLayout()
+        self.add_portal_button = self._button("Añadir portal…", app.choose_new_portal, primary=True)
+        add_row.addWidget(self.add_portal_button)
+        add_row.addStretch(1)
+        layout.addLayout(add_row)
+
         self._section(layout, "Escritorio de Windows")
         self.taskbar_switch = self._switch(app.set_replace_taskbar)
         self.icons_switch = self._switch(app.set_hide_icons)
@@ -338,6 +354,7 @@ class ControlPanel(QWidget):
             self.city_edit.setEnabled(config.weather)
             self.weather_status.setText(self._weather_text())
             self.edit_button.setText("Terminar de mover" if app.edit_mode else "Mover widgets")
+            self._sync_portals()
 
             for style_id, card in self.style_cards.items():
                 card.setChecked(config.style == style_id)
@@ -376,6 +393,33 @@ class ControlPanel(QWidget):
         finally:
             self._syncing = False
         self.restyle()
+
+    def _sync_portals(self) -> None:
+        """One row per portal; rebuilt only when the portals change."""
+        portals = self.lienzo.portals()
+        key = tuple((w.id, w.options.get("folder", "")) for w in portals)
+        if key == self._portal_key:
+            return
+        self._portal_key = key
+        while self.portal_rows.count():
+            item = self.portal_rows.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        stale = {id(label) for label in self._portal_labels}
+        self._labels = [(label, role) for label, role in self._labels if id(label) not in stale]
+        before = len(self._labels)
+        self.portal_buttons = {}
+        if not portals:
+            empty = self._label("Todavía no hay portales.", "dim")
+            self.portal_rows.addWidget(empty)
+        for cfg in portals:
+            folder = cfg.options.get("folder", "")
+            remove = self._button("Quitar", lambda _=False, i=cfg.id: self.lienzo.remove_portal(i))
+            self.portal_buttons[cfg.id] = remove
+            name = folder.replace("\\", "/").rstrip("/").split("/")[-1] or folder or "Sin carpeta"
+            self.portal_rows.addWidget(self._row(name, folder, remove))
+        self._portal_labels = [label for label, _ in self._labels[before:]]
+        self._look_key = None  # the new labels need their fonts and colours
 
     def _weather_text(self) -> str:
         service = self.lienzo.weather
@@ -459,3 +503,4 @@ class ControlPanel(QWidget):
         index = [k for k, _ in PAGES].index(key)
         self.page_buttons[key].setChecked(True)
         self.stack.setCurrentIndex(index)
+

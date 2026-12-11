@@ -471,6 +471,21 @@ def test_bar_becomes_a_band_under_a_maximised_program(make_dock, desktop):
     assert not dock.band
 
 
+def test_the_bar_reacts_at_once_when_a_window_is_minimised(make_dock, desktop):
+    dock = make_dock()
+    dock.set_desktop(desktop)
+    dock.set_strip(STRIP)
+    desktop.windows = [WindowInfo(10, "GitHub", BRAVE, maximized=True)]
+    dock.refresh_windows()
+    assert dock.band
+    desktop.windows = [WindowInfo(10, "GitHub", BRAVE, minimized=True, maximized=True)]
+    for _ in range(20):  # Windows reports many small changes while a window shrinks
+        desktop.window_callback()
+    assert dock._soon.isActive() and dock.band  # one look, very soon; not twenty
+    QTest.qWait(80)
+    assert not dock.band
+
+
 def test_a_crowded_band_keeps_everything_together(make_dock, desktop):
     dock = make_dock()
     dock.set_desktop(desktop)

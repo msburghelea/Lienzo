@@ -43,3 +43,22 @@ def _snap_axis(value: int, targets: tuple[int, ...]) -> int:
     if abs(nearest - value) <= SNAP_DISTANCE:
         return nearest
     return snap_to_grid(value)
+
+
+PORTAL_MIN = (280, 240)
+
+
+def open_rect(tile: Rect, size: tuple[int, int], area: Rect) -> Rect:
+    """Where a portal unfolds: from the tile's corner, right and down, or left and up near the edges.
+
+    The open size is kept between a minimum and the screen, and the result
+    is always fully inside ``area``.
+    """
+    tx, ty, tw, th = tile
+    ax, ay, aw, ah = area
+    width = max(PORTAL_MIN[0], min(size[0], aw - 16))
+    height = max(PORTAL_MIN[1], min(size[1], ah - 16))
+    x = tx if tx + width <= ax + aw else tx + tw - width  # grow left near the right edge
+    y = ty if ty + height <= ay + ah else ty + th - height  # grow up near the bottom
+    x, y = keep_inside(x, y, width, height, area)
+    return x, y, width, height

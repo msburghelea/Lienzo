@@ -43,6 +43,7 @@ from ..tray_popup import TrayPopup
 MAX_ITEMS = 16
 RENDER_SIZE = 64  # icons are fetched once at this size and scaled when painting
 POLL_MS = 400
+REACT_MS = 30  # after Windows reports a window change, look again this soon (several reports become one look)
 STRIP_MARGIN = 3  # air above and below the bar inside the taskbar strip
 MIN_STRIP = 36  # a strip thinner than this cannot hold the bar
 BAND_ALPHA = 0.84  # under a maximised program the bar is denser than the glass of the widgets
@@ -388,6 +389,7 @@ class DockWidget(WidgetWindow):
     kind = DOCK
     extra_flags = Qt.WindowDoesNotAcceptFocus  # a click on the bar must not take the focus from your program
     menu_requested = Signal(QPoint)  # right click on an empty part of the bar
+    portal_requested = Signal(str)  # from the desktop in mini: "make a portal of this folder"
 
     def build(self) -> None:
         self.desktop = NoDesktop()
@@ -458,6 +460,7 @@ class DockWidget(WidgetWindow):
             folders = [special_folder("desktop"), special_folder("public_desktop")]
             self.cfg.options["items"] = desktop_shortcuts(folders)
         self._poll = QTimer(self, interval=POLL_MS, timeout=self.refresh_windows)
+        self._soon = QTimer(self, singleShot=True, interval=REACT_MS, timeout=self.refresh_windows)
         self._apply_mode()
         self._rebuild()
 
@@ -514,6 +517,8 @@ class DockWidget(WidgetWindow):
         self.desktop = desktop
         if desktop.available:
             self._poll.start()
+            # Minimising or maximising should change the bar at once, not at the next poll
+            desktop.watch_window_changes(self.window_changed)
             self.refresh_windows()
         else:
             self._poll.stop()
@@ -614,6 +619,11 @@ class DockWidget(WidgetWindow):
             self.band = band
             self._refit()
             self.update()
+
+    def window_changed(self) -> None:
+        """Windows says a window changed: look again very soon (a burst of reports is one look)."""
+        if not self._soon.isActive():
+            self._soon.start()
 
     def _rebuild(self) -> None:
         self.entries = []
@@ -770,6 +780,7 @@ class DockWidget(WidgetWindow):
         if self._popup is None:
             self._popup = DesktopPopup(self.theme, self.backdrop)
             self._popup.message.connect(self.message)
+            self._popup.portal_requested.connect(self.portal_requested)
         if self._popup.isVisible():
             self._popup.close()
             return

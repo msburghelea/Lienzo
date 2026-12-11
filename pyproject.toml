@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lienzo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Personaliza el escritorio de Windows con widgets de cristal que toman los colores de tu fondo."
 readme = "README.md"
 requires-python = ">=3.10"

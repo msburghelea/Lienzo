@@ -47,6 +47,9 @@ TASKBAR_CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")
 # Windows that are part of the shell, not programs the user opened.
 NOT_PROGRAMS = {"Progman", "WorkerW", *TASKBAR_CLASSES, "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow"}
 EVENT_SYSTEM_FOREGROUND = 0x0003
+EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND = 0x0016, 0x0017
+EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE = 0x8002, 0x8003, 0x800B
+OBJID_WINDOW = 0
 WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS = 0x0000, 0x0002
 MAX_Z_WALK = 5000
 
@@ -132,6 +135,9 @@ class NoDesktop:
         return True
 
     def watch_foreground(self, callback: Callable[[], None]) -> None:
+        pass
+
+    def watch_window_changes(self, callback: Callable[[], None]) -> None:
         pass
 
     def unwatch_foreground(self) -> None:
@@ -249,6 +255,8 @@ class Win32Desktop:
         user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
         self._hook = None
         self._hook_proc = None  # keeps the callback alive: Windows holds a raw pointer to it
+        self._window_hooks: list = []
+        self._window_proc = None
         # Windows 11 24H2 moved the icons into Progman; this function appeared in the same release.
         self.icons_in_progman = hasattr(user32, "GetCurrentMonitorTopologyId")
 
@@ -530,6 +538,34 @@ class Win32Desktop:
             self._user32.UnhookWinEvent(self._hook)
         self._hook = None
         self._hook_proc = None
+
+    def watch_window_changes(self, callback: Callable[[], None]) -> None:
+        """Call ``callback`` when a window is minimised, restored, maximised, moved, opened or closed.
+
+        Only top-level windows count (not the many small parts inside them),
+        and ``callback`` must be cheap: during a drag it is called often.
+        """
+        if self._window_hooks:
+            return
+
+        def on_event(_hook, _event, hwnd, id_object, id_child, _thread, _time) -> None:  # noqa: ANN001
+            if id_object != OBJID_WINDOW or id_child != 0 or not hwnd:
+                return
+            try:
+                callback()
+            except Exception:  # noqa: BLE001  (an exception must never travel back into Windows)
+                pass
+
+        self._window_proc = self._hook_type(on_event)
+        flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS
+        for first, last in (
+            (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+            (EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE),
+            (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+        ):
+            hook = self._user32.SetWinEventHook(first, last, None, self._window_proc, 0, 0, flags)
+            if hook:
+                self._window_hooks.append(hook)
 
     def describe(self) -> str:
         version = sys.getwindowsversion()  # type: ignore[attr-defined]

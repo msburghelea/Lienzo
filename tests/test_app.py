@@ -83,7 +83,7 @@ def hue(color):
 def test_first_run_puts_every_widget_on_the_desktop(make, desk):
     lienzo = make()
     assert lienzo.first_run
-    assert set(lienzo.widgets) == set(KINDS) == set(FACTORIES)
+    assert set(lienzo.widgets) == set(KINDS) and set(KINDS) <= set(FACTORIES)
     assert all(w.isVisible() for w in lienzo.widgets.values())
     expected = {w.id: (w.x, w.y) for w in default_layout(AREA)}
     for kind in (CLOCK, NOTES, SYSTEM):

@@ -22,6 +22,7 @@ import ctypes
 import logging
 import os
 import sys
+import time
 from ctypes import wintypes
 from dataclasses import replace
 from typing import Callable
@@ -48,6 +49,8 @@ SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
 HWND_BROADCAST = 0xFFFF
 SMTO_ABORTIFHUNG = 0x0002
 CLASS_NAME = "Shell_TrayWnd"
+REANNOUNCE_SECONDS = 4.0
+MAX_ANNOUNCES = 60  # an hour of Explorer fighting back every minute; after that, stop bothering programs
 
 LRESULT = ctypes.c_ssize_t
 _FUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)  # so the module can be imported (not used) elsewhere
@@ -131,6 +134,8 @@ class Win32TrayHost:
         self._proc = WNDPROC(self._window_proc)  # kept alive: Windows holds a raw pointer to it
         self._own_pid = os.getpid()
         self._displaced = 0  # how often another window got in front of ours
+        self._announces = 0
+        self._last_announce = 0.0
 
     # ------------------------------------------------------------- life cycle
     def start(self) -> bool:
@@ -148,9 +153,12 @@ class Win32TrayHost:
             log.warning("No se ha podido crear la ventana de la bandeja")
             self._user32.UnregisterClassW(CLASS_NAME, self._instance)
             return False
-        self.keep_on_top()
-        broadcast_taskbar_created()
-        log.info("Bandeja propia activa: los programas vuelven a registrar sus iconos")
+        for _ in range(5):  # be the first Shell_TrayWnd before asking the programs to look for one
+            self._raise()
+            if self.is_first():
+                break
+        self._announce()
+        log.info("Bandeja propia activa (primera: %s): los programas vuelven a registrar sus iconos", self.is_first())
         return True
 
     def stop(self) -> None:
@@ -163,15 +171,32 @@ class Win32TrayHost:
         broadcast_taskbar_created()  # every icon goes back to the Windows taskbar
         log.info("Bandeja propia cerrada: los iconos vuelven a la barra de Windows")
 
-    def keep_on_top(self) -> None:
-        """Make sure our window is still the first ``Shell_TrayWnd`` Windows finds."""
-        if not self.hwnd:
-            return
-        if self._user32.FindWindowW(CLASS_NAME, None) != self.hwnd:
-            self._displaced += 1
-            if self._displaced in (1, 10, 100):
-                log.info("Otra ventana de bandeja se ha puesto delante (%d veces); se recoloca la de Lienzo", self._displaced)
+    def is_first(self) -> bool:
+        return bool(self.hwnd) and self._user32.FindWindowW(CLASS_NAME, None) == self.hwnd
+
+    def _raise(self) -> None:
         self._user32.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+
+    def _announce(self) -> None:
+        self._announces += 1
+        self._last_announce = time.monotonic()
+        broadcast_taskbar_created()
+
+    def keep_on_top(self) -> None:
+        """Make sure our window is still the first ``Shell_TrayWnd`` Windows finds.
+
+        Explorer puts its own taskbar back on top now and then. Icons added or
+        changed in that moment go to Explorer, so after putting ours back in
+        front the programs are asked again (not more than every few seconds).
+        """
+        if not self.hwnd or self.is_first():
+            return
+        self._displaced += 1
+        self._raise()
+        if self._displaced in (1, 10, 100, 1000):
+            log.info("La barra de Windows se ha puesto delante de la bandeja de Lienzo (%d veces)", self._displaced)
+        if time.monotonic() - self._last_announce >= REANNOUNCE_SECONDS and self._announces < MAX_ANNOUNCES:
+            self._announce()
 
     def tidy(self) -> None:
         """Forget icons whose program closed without removing them."""

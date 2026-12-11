@@ -20,6 +20,7 @@ from .panel import paint_glass
 ICON = 20
 CELL = 42
 COLUMNS = 6
+MIN_WIDTH = 220  # room for the title even with one icon
 GAP = 10
 
 
@@ -202,7 +203,7 @@ class TrayPopup(QWidget):
         self.empty.setVisible(not icons)
         columns = max(1, min(COLUMNS, len(icons)))
         rows = max(1, (len(icons) + COLUMNS - 1) // COLUMNS)
-        width = max(28 + columns * (CELL + 2), 260 if not icons else 0)
+        width = max(28 + columns * (CELL + 2), MIN_WIDTH if icons else 280)
         height = 12 + 14 + 8 + (rows * (CELL + 2) if icons else 40) + 14
         self.setFixedSize(width, height)
 

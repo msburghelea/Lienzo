@@ -29,7 +29,7 @@ from .core.config import (
 )
 from .core.desktop import make_desktop
 from .core.geometry import Rect, keep_inside
-from .core.layouts import CLOCK, DOCK, KINDS, NAMES, NOTES, SYSTEM, default_layout, ensure_all_kinds
+from .core.layouts import CLOCK, DOCK, KINDS, NAMES, NOTES, PORTAL, SYSTEM, default_layout, ensure_all_kinds, portal_spot
 from .core.palette import extract_palette
 from .core.paths import special_folder
 from .core.shortcuts import launch
@@ -45,12 +45,15 @@ from .ui.panel import WidgetWindow
 from .ui.widgets.clock import ClockWidget
 from .ui.widgets.dock import DockWidget
 from .ui.widgets.notes import NotesWidget
+from .ui.widgets.portal import PortalWidget
 from .ui.widgets.system import SystemWidget
 
 log = logging.getLogger("lienzo")
 
 INSTANCE_KEY = "lienzo-single-instance"
-FACTORIES: dict[str, type[WidgetWindow]] = {CLOCK: ClockWidget, SYSTEM: SystemWidget, NOTES: NotesWidget, DOCK: DockWidget}
+FACTORIES: dict[str, type[WidgetWindow]] = {
+    CLOCK: ClockWidget, SYSTEM: SystemWidget, NOTES: NotesWidget, DOCK: DockWidget, PORTAL: PortalWidget,
+}  # fmt: skip
 
 CLEAN_LIMIT = 0.03  # up to 3 % of the desktop hidden by windows still counts as "clean"
 FORCED_LIMIT = 0.50  # when the user asks for a capture we are less strict
@@ -94,7 +97,8 @@ class Lienzo(QObject):
         self._warned_no_strip = False
         self.wallpaper_palette = None  # what the last look at the desktop gave, whatever the colour mode
         self.tray_host = None  # Lienzo's own notification area, while it replaces the Windows taskbar
-        self._tray_timer = QTimer(self, interval=1000, timeout=self._tend_tray)
+        self._tray_timer = QTimer(self, interval=250, timeout=self._tend_tray)
+        self._tray_ticks = 0
         self.weather = WeatherService(weather_fetch, threaded=weather_threaded)
         self.weather.updated.connect(lambda _weather: (self._place_bar(), self._sync_panel()))
         self.panel = None  # the control panel, created the first time it is opened
@@ -249,7 +253,11 @@ class Lienzo(QObject):
         if self.tray_host is None:
             return
         self.tray_host.keep_on_top()
-        self.tray_host.tidy()
+        self._tray_ticks += 1
+        if self._tray_ticks % 8 == 0:  # every two seconds is enough for the slower chores
+            self.tray_host.tidy()
+        if self._tray_ticks == 40:
+            log.info("Bandeja: %d iconos recibidos a los 10 s", len(self.tray_host.icons()))
         dock = self.widgets.get(DOCK)
         if dock is not None and dock.isVisible():
             self.tray_host.anchor = dock.tray_anchor()
@@ -443,7 +451,10 @@ class Lienzo(QObject):
         if isinstance(widget, DockWidget):
             widget.set_desktop(self.layer.api)
             widget.menu_requested.connect(self._show_menu_at)
+            widget.portal_requested.connect(self.add_portal)
             self._place_bar()
+        if isinstance(widget, PortalWidget):
+            widget.remove_requested.connect(lambda w: self.remove_portal(w.cfg.id))
         widget.set_theme(self._theme_for(widget), self.backdrop)  # now that it is in its place
         return widget
 
@@ -460,9 +471,52 @@ class Lienzo(QObject):
             widget.move(x, y)
             widget.cfg.x, widget.cfg.y = x, y
 
+    # ---------------------------------------------------------------- portals
+    def portals(self) -> list[WidgetConfig]:
+        return [w for w in self.config.widgets if w.kind == PORTAL]
+
+    def add_portal(self, folder: str) -> PortalWidget | None:
+        """Put a new portal of ``folder`` on the desktop, down the left side."""
+        if not folder:
+            return None
+        taken = {w.id for w in self.config.widgets}
+        number = 1
+        while f"portal-{number}" in taken:
+            number += 1
+        x, y = portal_spot(len(self.portals()), self.area())
+        cfg = WidgetConfig(id=f"portal-{number}", kind=PORTAL, x=x, y=y, options={"folder": str(folder)})
+        self.config.widgets.append(cfg)
+        widget = self._create(cfg)
+        self._sync_menu()
+        self.save()
+        return widget  # type: ignore[return-value]
+
+    def choose_new_portal(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        chosen = QFileDialog.getExistingDirectory(None, "Carpeta del nuevo portal", str(special_folder("desktop")))
+        if chosen:
+            self.add_portal(chosen)
+
+    def remove_portal(self, widget_id: str) -> None:
+        cfg = self.config.widget(widget_id)
+        if cfg is None or cfg.kind != PORTAL:
+            return
+        self.config.widgets.remove(cfg)
+        widget = self.widgets.pop(widget_id, None)
+        if widget is not None:
+            self.layer.detach(widget)
+            widget.close()
+            widget.deleteLater()
+        self._sync_menu()
+        self.save()
+
     def set_widget_visible(self, widget_id: str, visible: bool) -> None:
         cfg = self.config.widget(widget_id)
         if cfg is None:
+            return
+        if cfg.kind == PORTAL and not visible:  # the × of a portal removes it
+            self.remove_portal(widget_id)
             return
         cfg.visible = visible
         widget = self.widgets.get(widget_id)
@@ -524,6 +578,7 @@ class Lienzo(QObject):
             widgets.addAction(action)
             self._widget_actions[kind] = action
         widgets.addSeparator()
+        widgets.addAction("Nuevo portal de carpeta…", self.choose_new_portal)
         widgets.addAction("Recolocar todo", self.reset_layout)
 
         styles = menu.addMenu("Estilo")

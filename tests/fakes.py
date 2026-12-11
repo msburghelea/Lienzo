@@ -91,6 +91,9 @@ class FakeDesktop:
     def unwatch_foreground(self) -> None:
         self.callback = None
 
+    def watch_window_changes(self, callback) -> None:  # noqa: ANN001
+        self.window_callback = callback
+
     def taskbar_windows(self) -> list[int]:
         return [self.TASKBAR]
 

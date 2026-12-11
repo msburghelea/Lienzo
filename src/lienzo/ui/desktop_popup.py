@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QIcon, QPainter
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from ..core.geometry import Rect, keep_inside
 from ..core.paths import special_folder
@@ -13,6 +15,7 @@ from ..core.style import Theme
 from . import fonts
 from .backdrop import Backdrop
 from .icons import pixmap_for
+from .menu import round_corners
 from .painting import css
 from .panel import paint_glass
 
@@ -23,6 +26,7 @@ GAP = 10  # between the panel and the bar
 
 class DesktopPopup(QWidget):
     message = Signal(str)
+    portal_requested = Signal(str)  # "make a portal of this folder"
 
     def __init__(self, theme: Theme, backdrop: Backdrop | None = None) -> None:
         # A normal (tool) window that closes when it stops being the active one. A Qt "popup" relies on
@@ -51,6 +55,8 @@ class DesktopPopup(QWidget):
         self.items.setSelectionMode(QListWidget.NoSelection)
         self.items.setMouseTracking(True)
         self.items.itemClicked.connect(self._open_item)
+        self.items.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.items.customContextMenuRequested.connect(self._item_menu)
 
         header = QHBoxLayout()
         header.addWidget(self.title)
@@ -116,6 +122,24 @@ class DesktopPopup(QWidget):
             launch(path)
         except OSError as exc:
             self.message.emit(f"No se ha podido abrir {display_name(path)}: {exc.strerror or exc}")
+
+    def item_menu(self, item: QListWidgetItem) -> QMenu:
+        path = item.data(Qt.UserRole)
+        menu = QMenu(self)
+        round_corners(menu)
+        menu.addAction("Abrir", lambda: self._open_item(item))
+        if Path(path).is_dir():
+            menu.addAction("Crear un portal en el escritorio", lambda: self._make_portal(path))
+        return menu
+
+    def _item_menu(self, position) -> None:  # noqa: ANN001
+        item = self.items.itemAt(position)
+        if item is not None:
+            self.item_menu(item).exec(self.items.viewport().mapToGlobal(position))
+
+    def _make_portal(self, path: str) -> None:
+        self.close()
+        self.portal_requested.emit(path)
 
     def open_folder(self) -> None:
         self.close()
