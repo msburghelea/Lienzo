@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lienzo"
+version = "0.1.0"
+description = "Personaliza el escritorio de Windows con widgets de cristal que toman los colores de tu fondo."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Mihai Sebastian Burghelea" }]
+dependencies = ["PySide6-Essentials>=6.6", "psutil>=5.9"]
+
+[project.urls]
+Repository = "https://github.com/msburghelea/Lienzo"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.gui-scripts]
+lienzo = "lienzo.__main__:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"lienzo.data" = ["*.png", "*.ico", "fonts/*.ttf", "fonts/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

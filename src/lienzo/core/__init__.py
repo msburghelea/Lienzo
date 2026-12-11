@@ -1,0 +1,1 @@
+"""Logic without user interface."""
